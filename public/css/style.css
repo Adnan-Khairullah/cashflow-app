@@ -1570,16 +1570,28 @@ button {
   color: var(--color-primary);
 }
 
-/* Soft pill behind the current tab's icon */
+/* Room for the pill behind the current tab's icon */
 .tab-item svg {
   padding: 3px 14px;
   box-sizing: content-box;
-  border-radius: var(--radius-full);
-  transition: background-color var(--transition-base);
 }
 
-.tab-item.active svg {
+/* One soft pill that slides to the current tab: its front edge leads, the back edge catches up */
+.tab-glider {
+  --front: 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  --back: 300ms cubic-bezier(0.23, 1, 0.32, 1) 40ms;
+  position: absolute;
   background: var(--color-primary-light);
+  border-radius: var(--radius-full);
+  pointer-events: none;
+}
+
+.tab-glider.to-right {
+  transition: right var(--front), left var(--back), top var(--front);
+}
+
+.tab-glider.to-left {
+  transition: left var(--front), right var(--back), top var(--front);
 }
 
 .tab-item .nav-item-badge {
@@ -1902,6 +1914,10 @@ button {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .tab-glider {
+    transition: none !important;
   }
 
   .spinner {

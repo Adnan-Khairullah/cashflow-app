@@ -80,7 +80,10 @@ const Dashboard = {
     `;
     const tabBar = document.getElementById('tabBar');
     nav.innerHTML = items.map(item => renderItem(item, 'nav-item', item.label)).join('');
-    tabBar.innerHTML = items.filter(item => item.tab).map(item => renderItem(item, 'tab-item', item.tab)).join('');
+    tabBar.innerHTML = '<span class="tab-glider" hidden></span>'
+      + items.filter(item => item.tab).map(item => renderItem(item, 'tab-item', item.tab)).join('');
+    // Also runs when the bar first shows, for example when a tablet is turned
+    new ResizeObserver(() => Dashboard.moveTabGlider(false)).observe(tabBar);
 
     // Click handlers
     document.querySelectorAll('[data-section]').forEach(el => {
@@ -172,6 +175,7 @@ const Dashboard = {
     document.querySelectorAll('[data-section]').forEach(el => {
       el.classList.toggle('active', el.dataset.section === section);
     });
+    Dashboard.moveTabGlider(true);
 
     // Each visit gets its own element, so a slow page can't replace a newer one
     const content = document.createElement('div');
@@ -197,6 +201,26 @@ const Dashboard = {
       skeleton.addEventListener('animationend', () => skeleton.remove(), { once: true });
       skeleton.classList.add('fade-out');
     }
+  },
+
+  // Puts the pill behind the current tab's icon. Pages that are only in the menu have no tab.
+  moveTabGlider(slide) {
+    const bar = document.getElementById('tabBar');
+    const glider = bar.querySelector('.tab-glider');
+    const icon = bar.querySelector('.tab-item.active svg');
+    const wasHidden = glider.hidden;
+    glider.hidden = !icon;
+    if (!icon) return;
+
+    const from = glider.getBoundingClientRect();
+    const to = icon.getBoundingClientRect();
+    const box = bar.getBoundingClientRect();
+    glider.classList.toggle('to-right', slide && !wasHidden && to.left > from.left);
+    glider.classList.toggle('to-left', slide && !wasHidden && to.left < from.left);
+    glider.style.left = `${to.left - box.left}px`;
+    glider.style.right = `${box.right - to.right}px`;
+    glider.style.top = `${to.top - box.top}px`;
+    glider.style.height = `${to.height}px`;
   },
 
   // Grey placeholders for the pages with bill lists. They use the real markup with
