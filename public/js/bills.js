@@ -92,6 +92,7 @@ const Bills = {
     // Names this bill to the server, so trying again after a lost connection can't
     // add it twice. Any change to the form makes it a different bill.
     let sendId = null;
+    let sending = false;
     form.addEventListener('input', () => { sendId = null; });
 
     [['takePhotoBtn', 'cameraInput'], ['choosePhotoBtn', 'galleryInput']].forEach(([buttonId, inputId]) => {
@@ -126,12 +127,13 @@ const Bills = {
       } catch {
         showToast(t('This photo could not be opened. Please try another one.'), 'error');
       } finally {
-        submitBtn.disabled = false;
+        submitBtn.disabled = sending; // the photo can be changed while a bill is being sent
       }
     }
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (sending) return;
       const amount = document.getElementById('billAmount').value;
       const note = document.getElementById('billNote').value;
 
@@ -145,8 +147,10 @@ const Bills = {
         return;
       }
 
+      sending = true;
       submitBtn.disabled = true;
-      submitBtn.innerHTML = '<div class="spinner"></div> ' + t('Sending...');
+      submitBtn.classList.add('btn-progress');
+      submitBtn.textContent = t('Sending...');
 
       try {
         const formData = new FormData();
@@ -165,7 +169,9 @@ const Bills = {
       } catch (err) {
         showToast(err.message, 'error');
       } finally {
+        sending = false;
         submitBtn.disabled = false;
+        submitBtn.classList.remove('btn-progress');
         submitBtn.textContent = t('Send bill');
       }
     });

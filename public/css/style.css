@@ -583,6 +583,35 @@ h4 { font-size: var(--font-size-lg); }
   to { opacity: 0; }
 }
 
+/* ─── Button as a progress bar ────────────────────────────────────────────── */
+
+/* fetch can't report how much is sent, so the bar moves without a percentage */
+.btn-progress,
+.btn-progress:disabled {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #2f4362; /* same in both modes, like the light text on it */
+  color: var(--on-button);
+  opacity: 1;
+  cursor: progress;
+}
+
+.btn-progress::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto 0 0;
+  width: 40%;
+  background: #527099;
+  animation: progressSlide 1.4s ease-in-out infinite;
+}
+
+@keyframes progressSlide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+
 /* ─── Role badges ─────────────────────────────────────────────────────────── */
 
 .role-badge {
@@ -1881,5 +1910,9 @@ button {
 
   .skeleton [inert] * {
     animation: none !important;
+  }
+
+  .btn-progress::before {
+    animation-duration: 3s !important;
   }
 }
