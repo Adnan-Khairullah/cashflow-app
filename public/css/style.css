@@ -533,6 +533,56 @@ h4 { font-size: var(--font-size-lg); }
   margin-right: var(--space-2);
 }
 
+/* ─── Placeholders while bills load ───────────────────────────────────────── */
+
+#pageContent {
+  position: relative;
+}
+
+.skeleton {
+  pointer-events: none;
+}
+
+.skeleton :is(.page-title, .page-subtitle, .card-title, .stat-card-label, .stat-card-value,
+  .form-label, .form-input, .btn, .status-badge, .cell-quiet, .bill-number strong, .bill-number span,
+  .bill-amount strong, .bill-laborer, .bill-contractor) {
+  color: transparent;
+  background: linear-gradient(90deg, var(--color-gray-200) 35%, var(--color-gray-50) 50%, var(--color-gray-200) 65%) 0 0 / 300% 100%;
+  border-color: transparent;
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  animation: shimmer 1.6s linear infinite;
+}
+
+.skeleton :is(.page-title, .page-subtitle, .stat-card-value, .cell-stack > *) {
+  width: fit-content;
+}
+
+/* These are whole table cells, so only the part inside the padding is grey */
+.skeleton td:is(.bill-laborer, .bill-contractor) {
+  background-clip: content-box;
+}
+
+.skeleton :is(.stat-card-label, .status-badge, .bill-laborer, .bill-contractor)::before {
+  visibility: hidden;
+}
+
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+
+/* The placeholder leaves on top of the real page while that fades in */
+#pageContent > .fade-out {
+  position: absolute;
+  inset: 0 0 auto;
+  animation: fadeOut 0.2s ease forwards;
+}
+
+@keyframes fadeOut {
+  to { opacity: 0; }
+}
+
 /* ─── Role badges ─────────────────────────────────────────────────────────── */
 
 .role-badge {
@@ -1827,5 +1877,9 @@ button {
 
   .spinner {
     animation-duration: 1.5s !important;
+  }
+
+  .skeleton [inert] * {
+    animation: none !important;
   }
 }

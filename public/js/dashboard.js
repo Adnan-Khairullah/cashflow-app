@@ -175,8 +175,10 @@ const Dashboard = {
 
     // Each visit gets its own element, so a slow page can't replace a newer one
     const content = document.createElement('div');
-    document.getElementById('pageContent').replaceChildren(content);
-    content.innerHTML = `
+    const skeleton = Dashboard.renderSkeleton(section);
+    document.getElementById('pageContent').replaceChildren(content, ...(skeleton ? [skeleton] : []));
+    content.hidden = Boolean(skeleton);
+    if (!skeleton) content.innerHTML = `
       <div class="empty-state" style="padding: var(--space-8);">
         <div class="spinner" style="border-color: var(--color-gray-300); border-top-color: var(--color-primary); width:32px; height:32px; margin: 0 auto var(--space-4);"></div>
         <div class="empty-state-text" style="font-size: var(--font-size-sm);">${t('Loading...')}</div>
@@ -190,6 +192,50 @@ const Dashboard = {
     } catch (err) {
       Dashboard.showLoadError(content, err, () => Dashboard.refreshCurrentSection());
     }
+    if (skeleton) {
+      content.hidden = false; // starts its fade in
+      skeleton.addEventListener('animationend', () => skeleton.remove(), { once: true });
+      skeleton.classList.add('fade-out');
+    }
+  },
+
+  // Grey placeholders for the pages with bill lists. They use the real markup with
+  // made-up bills, so they are the same size as what replaces them.
+  renderSkeleton(section) {
+    if (!['overview', 'bills', 'allbills'].includes(section)) return null;
+    const role = Dashboard.user.role;
+    const all = section === 'allbills';
+    const bill = {
+      bill_number: 'BILL0001', upload_timestamp: new Date().toISOString(), amount: 1000,
+      laborer_name: 'Laborer name', contractor_name: 'Contractor name',
+      status: all ? 'approved' : role === 'admin' ? 'pending_admin' : 'pending_contractor',
+      has_photo: !all, photo_deleted: all,
+    };
+    const cards = `<div class="stats-grid">${`
+      <div class="stat-card">
+        <div class="stat-card-header"><span class="stat-card-label">${role === 'admin' ? 'Pending Approvals' : 'Total bills'}</span></div>
+        <div class="stat-card-value">1000</div>
+      </div>`.repeat(role === 'admin' ? 5 : 4)}</div>`;
+    const filter = `<div class="card summary-form">${`
+      <div class="form-group"><span class="form-label">Search</span><div class="form-input">&nbsp;</div></div>`.repeat(2)}</div>`;
+
+    const skeleton = document.createElement('div');
+    skeleton.className = 'skeleton';
+    skeleton.setAttribute('role', 'status');
+    skeleton.setAttribute('aria-label', t('Loading...'));
+    skeleton.innerHTML = `
+      <div inert>
+        <div class="page-header">
+          <h1 class="page-title">Page title</h1>
+          <p class="page-subtitle">${role === 'admin' && section === 'bills' ? 'Contractor-approved bills awaiting your final approval' : 'What this page is for'}</p>
+        </div>
+        ${section === 'overview' && role === 'laborer' ? '<div class="btn btn-block home-action">&nbsp;</div>' : ''}
+        ${section === 'overview' ? cards : all ? filter : ''}
+        ${Bills.renderBillsList([bill, bill, bill], role)}
+      </div>
+    `;
+    Dashboard.labelTables(skeleton);
+    return skeleton;
   },
 
   showLoadError(container, err, retry) {
