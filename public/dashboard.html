@@ -121,6 +121,24 @@
     <img id="lightboxImage" alt="Bill photo">
   </div>
 
+  <!-- Final Approval Modal -->
+  <div class="modal-overlay" id="approveModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">Approve this bill?</h3>
+        <button class="modal-close" id="approveModalClose" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body modal-text">
+        <p><strong id="approveBillInfo"></strong></p>
+        <p>The bill photo will be deleted to save space, and you can't get it back. The amount, note, names and dates are kept.</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline btn-sm" id="approveCancelBtn">Cancel</button>
+        <button class="btn btn-success btn-sm" id="approveConfirmBtn">Approve</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Reject Modal -->
   <div class="modal-overlay" id="rejectModal">
     <div class="modal">
@@ -164,6 +182,7 @@
 
   <script src="/js/api.js"></script>
   <script src="/js/bills.js"></script>
+  <script src="/js/summary.js"></script>
   <script src="/js/dashboard.js"></script>
 </body>
 </html>

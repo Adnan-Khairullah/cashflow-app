@@ -24,7 +24,7 @@ Assume a laborer has a cheap Android phone, a weak connection, and little patien
 |---|---|---|
 | **1. Working core** | Accounts, bill upload, two-step approval, balances, Supabase storage, phone screens | Built, being tested. Not online yet. |
 | **2. Safer money handling** | Payouts, bill cancellation, login attempt limits, audit log screen | Not started |
-| **3. Easier daily use** | Hindi and Marathi, reports with PDF and Excel export, in-app notifications | Not started |
+| **3. Easier daily use** | Hindi and Marathi, in-app notifications | Not started |
 
 Not planned for now: a Flutter app, reading amounts from photos, WhatsApp messages, offline mode, GPS checks, and support for several companies.
 
@@ -63,6 +63,7 @@ Not planned for now: a Flutter app, reading amounts from photos, WhatsApp messag
 - Final approval creates one transaction and adds the amount to the laborer's balance. Both happen together or not at all.
 - A bill can be paid only once, even if two people press Approve at the same moment.
 - A rejected bill stays rejected. The laborer submits a new one.
+- The admin's final approval deletes the bill's photo for good, after a confirmation. The amount, note, names and dates stay. Photos of waiting and rejected bills are kept.
 
 ### Dashboards
 
@@ -74,10 +75,18 @@ Not planned for now: a Flutter app, reading amounts from photos, WhatsApp messag
 
 "Today" and "this month" use Indian time.
 
+### Expense summary
+
+- Only the admin can open it.
+- Covers one month, or three months ending with a chosen month.
+- Counts approved bills only, in the Indian month they were approved in.
+- Shows the total, then spending by month, contractor and laborer, then every bill.
+- Can be printed, saved as a PDF, or downloaded as a CSV file for Excel.
+
 ### Records and privacy
 
 - Logins, account changes and every bill decision are written to the audit log.
-- Bills, transactions and audit entries are never deleted by the app.
+- Bills, transactions and audit entries are never deleted by the app. Only photos are, at final approval.
 - Photos are private. A link to one expires after 5 minutes.
 - Laborers see their own bills, contractors see their team's, and the admin sees everything.
 
@@ -86,6 +95,7 @@ Not planned for now: a Flutter app, reading amounts from photos, WhatsApp messag
 The app has to fit in Supabase's free plan: 1 GB of files and a 500 MB database.
 
 - Target photo size is 150 KB, with a hard limit of 1 MB. At the target size, 1 GB holds roughly 6,500 photos.
+- Photos are deleted at final approval, so only waiting and rejected bills use space.
 - Photos load only when someone opens them, which keeps monthly downloads low.
 - Shrunk photos must stay readable. Check this with real bills before launch.
 - Free projects pause after a week without activity.

@@ -23,6 +23,10 @@
   apply(current());
   deviceDark.addEventListener('change', () => apply(current()));
 
+  // Dark pages waste ink, so always print the light version
+  window.addEventListener('beforeprint', () => apply('light'));
+  window.addEventListener('afterprint', () => apply(current()));
+
   document.addEventListener('DOMContentLoaded', () => {
     apply(document.documentElement.dataset.theme); // name the switches
     document.querySelectorAll('[data-theme-switch]').forEach(button => {

@@ -52,6 +52,10 @@ You can't add a laborer until there's a contractor, because every laborer belong
 npm run reset-admin -- yourname
 ```
 
+**See what was spent.** Open **Expense summary**, choose one or three months, then print it or download it for Excel.
+
+**Final approval deletes the photo.** This frees storage and can't be undone. The rest of the bill is kept. If you need a photo for your accounts, save it before you approve.
+
 **Someone left.** Open **Users > Deactivate**. Accounts are never deleted, so their bills and history stay.
 
 ## Demo and tests

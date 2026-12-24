@@ -1,7 +1,7 @@
 const express = require('express');
 const multer = require('multer');
 const { getOne, getAll, call } = require('../db');
-const { MAX_BYTES, isJpeg, savePhoto, removePhoto, getPhotoLink } = require('../photos');
+const { MAX_BYTES, isJpeg, savePhoto, removePhoto, deleteApprovedPhotos, getPhotoLink } = require('../photos');
 const { asyncRoute, requireAuth, requireRole } = require('../middleware/auth');
 
 const router = express.Router();
@@ -11,8 +11,8 @@ const REJECTION_REASONS = ['Wrong Amount', 'Blurry Bill', 'Duplicate Bill', 'Inv
 router.use(requireAuth);
 
 // The storage path stays on the server; the browser asks for a link when needed.
-function toClientBill({ image_path, ...bill }) {
-  return { ...bill, has_photo: Boolean(image_path) };
+function toClientBill({ image_path, photo_deleted_at, ...bill }) {
+  return { ...bill, has_photo: Boolean(image_path), photo_deleted: Boolean(photo_deleted_at) };
 }
 
 // Only bills this user is allowed to see
@@ -85,6 +85,7 @@ async function review(req, res, approve, reason) {
     p_approve: approve,
     p_reason: reason,
   });
+  if (status === 'approved') await deleteApprovedPhotos(req.user.user_id);
   res.json({ success: true, status });
 }
 

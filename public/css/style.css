@@ -866,6 +866,71 @@ h4 { font-size: var(--font-size-lg); }
   margin-top: var(--space-3);
 }
 
+/* ─── Expense summary ─────────────────────────────────────────────────────── */
+
+.summary-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0 var(--space-6);
+  max-width: 720px;
+  margin-bottom: var(--space-6);
+  padding: var(--space-5) var(--space-6) 0;
+}
+
+.summary-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+}
+
+.summary-amount {
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.summary-card {
+  margin-bottom: var(--space-5);
+}
+
+.modal-text p + p {
+  margin-top: var(--space-3);
+}
+
+@media print {
+  .sidebar,
+  .mobile-header,
+  .tab-bar,
+  .toast-container,
+  .no-print {
+    display: none !important;
+  }
+
+  .main-content {
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .card {
+    overflow: visible;
+    box-shadow: none;
+  }
+
+  .data-table tr {
+    break-inside: avoid;
+  }
+}
+
 /* ─── Stat Cards ──────────────────────────────────────────────────────────── */
 
 .stats-grid {
@@ -1435,7 +1500,7 @@ h4 { font-size: var(--font-size-lg); }
    RESPONSIVE
    ═══════════════════════════════════════════════════════════════════════════ */
 
-@media (max-width: 768px) {
+@media screen and (max-width: 768px) {
   .mobile-header {
     display: flex;
   }

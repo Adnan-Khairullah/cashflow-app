@@ -59,6 +59,7 @@ const Dashboard = {
         { section: 'overview', icon: 'home', label: 'Home', tab: 'Home' },
         { section: 'bills', icon: 'check', label: 'Approve bills', tab: 'Approve', badge: true },
         { section: 'allbills', icon: 'bills', label: 'All bills', tab: 'All bills' },
+        { section: 'summary', icon: 'chart', label: 'Expense summary', tab: 'Summary' },
         { section: 'contractors', icon: 'company', label: 'Contractors' },
         { section: 'laborers', icon: 'people', label: 'Laborers' },
         { section: 'users', icon: 'account', label: 'Users', tab: 'Users' },
@@ -182,6 +183,9 @@ const Dashboard = {
         break;
       case 'users':
         await Dashboard.renderUsers(container);
+        break;
+      case 'summary':
+        await Summary.render(container);
         break;
       case 'adduser':
         await Dashboard.renderAddUser(container);

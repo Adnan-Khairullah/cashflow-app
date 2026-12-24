@@ -26,6 +26,7 @@ const name = value => {
 async function startFakeSupabase() {
   const db = new PGlite();
   const photos = new Map();
+  const state = { photoDeletesFail: false };
   await db.exec(SUPABASE_BASE);
   await db.exec(fs.readFileSync(SCHEMA, 'utf8'));
   await db.exec(fs.readFileSync(SCHEMA, 'utf8')); // must be safe to run twice
@@ -70,6 +71,7 @@ async function startFakeSupabase() {
       if (method === 'POST') return { signedURL: `/object/sign/bill-photos/${key}?token=test` };
       return photos.get(key);
     }
+    if (method === 'DELETE' && state.photoDeletesFail) throw new Error('storage is down');
     if (method === 'DELETE') { JSON.parse(raw).prefixes.forEach(p => photos.delete(p)); return []; }
     photos.set(key, raw);
     return { Key: `bill-photos/${key}`, Id: key };
@@ -96,7 +98,7 @@ async function startFakeSupabase() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 
   return {
-    db, photos, runAs,
+    db, photos, state, runAs,
     url: `http://127.0.0.1:${server.address().port}`,
     async stop() {
       server.closeAllConnections();

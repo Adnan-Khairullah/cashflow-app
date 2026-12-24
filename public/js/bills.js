@@ -170,6 +170,7 @@ const Bills = {
       `;
     }
 
+    Bills._shown = new Map(bills.map(bill => [bill.id, bill]));
     const showActions = (role === 'contractor' || role === 'admin');
     const showContractor = (role === 'admin');
 
@@ -182,7 +183,7 @@ const Bills = {
       }
 
       if (role === 'admin' && bill.status === 'pending_admin') {
-        actions.push(`<button class="btn btn-success btn-sm" onclick="Bills.approveBill(${bill.id})">Approve</button>`);
+        actions.push(`<button class="btn btn-success btn-sm" onclick="Bills.openApproveModal(${bill.id})">Approve</button>`);
         actions.push(`<button class="btn btn-danger btn-sm" onclick="Bills.openRejectModal(${bill.id})">Reject</button>`);
       }
 
@@ -190,7 +191,7 @@ const Bills = {
         <tr>
           <td><div class="cell-stack"><strong>${escapeHtml(bill.bill_number)}</strong><span>${formatDateTime(bill.upload_timestamp)}</span></div></td>
           <td>${escapeHtml(bill.note || '')}</td>
-          <td>${bill.has_photo ? `<button class="btn btn-outline btn-sm" onclick="Bills.openPhoto(${bill.id})">View photo</button>` : '—'}</td>
+          <td>${bill.has_photo ? `<button class="btn btn-outline btn-sm" onclick="Bills.openPhoto(${bill.id})">View photo</button>` : bill.photo_deleted ? 'Deleted after approval' : '—'}</td>
           <td>${escapeHtml(bill.laborer_name || '—')}</td>
           ${showContractor ? `<td>${escapeHtml(bill.contractor_name || '—')}</td>` : ''}
           <td><strong>${formatCurrency(bill.amount)}</strong></td>
@@ -240,6 +241,35 @@ const Bills = {
     } catch (err) {
       showToast(err.message, 'error');
     }
+  },
+
+  // ─── Final approval (admin): the photo is deleted, so ask first ─────────
+
+  _shown: new Map(),
+  _approveBillId: null,
+
+  openApproveModal(billId) {
+    const bill = Bills._shown.get(billId);
+    if (!bill.has_photo) {
+      Bills.approveBill(billId);
+      return;
+    }
+    Bills._approveBillId = billId;
+    document.getElementById('approveBillInfo').textContent =
+      `${bill.bill_number} from ${bill.laborer_name || 'unknown'}: ${formatCurrency(bill.amount)}`;
+    document.getElementById('approveModal').classList.add('visible');
+  },
+
+  closeApproveModal() {
+    document.getElementById('approveModal').classList.remove('visible');
+  },
+
+  async confirmApprove() {
+    const button = document.getElementById('approveConfirmBtn');
+    button.disabled = true;
+    await Bills.approveBill(Bills._approveBillId);
+    button.disabled = false;
+    Bills.closeApproveModal();
   },
 
   // ─── Reject Bill Modal ──────────────────────────────────────────────────
@@ -312,6 +342,9 @@ const Bills = {
     if (rejectClose) rejectClose.addEventListener('click', Bills.closeRejectModal);
     if (rejectCancel) rejectCancel.addEventListener('click', Bills.closeRejectModal);
     if (rejectConfirm) rejectConfirm.addEventListener('click', Bills.confirmReject);
+    document.getElementById('approveModalClose').addEventListener('click', Bills.closeApproveModal);
+    document.getElementById('approveCancelBtn').addEventListener('click', Bills.closeApproveModal);
+    document.getElementById('approveConfirmBtn').addEventListener('click', Bills.confirmApprove);
     if (lightbox) lightbox.addEventListener('click', Bills.closeLightbox);
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') Bills.closeLightbox();

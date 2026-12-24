@@ -2,7 +2,7 @@
  * Bill photo storage. This is the only file that knows where photos live.
  */
 const crypto = require('crypto');
-const { supabase } = require('./db');
+const { supabase, call } = require('./db');
 
 const BUCKET = 'bill-photos';
 const LINK_SECONDS = 300;
@@ -24,10 +24,26 @@ async function removePhoto(path) {
   if (error) console.error('Could not remove unused photo:', path, error.message);
 }
 
+// Frees storage once bills have their final approval. Also picks up any photo that
+// an earlier approval failed to delete. Never throws: the approval itself is done.
+async function deleteApprovedPhotos(actorId) {
+  try {
+    const photos = await call('photos_to_delete', {});
+    if (photos.length === 0) return true;
+    const { error } = await supabase.storage.from(BUCKET).remove(photos.map(photo => photo.path));
+    if (error) throw error;
+    await call('mark_photos_deleted', { p_bill_ids: photos.map(photo => photo.id), p_actor: actorId });
+    return true;
+  } catch (err) {
+    console.error('Could not delete approved photos, will retry at the next approval:', err.message);
+    return false;
+  }
+}
+
 async function getPhotoLink(path) {
   const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, LINK_SECONDS);
   if (error) throw error;
   return data.signedUrl;
 }
 
-module.exports = { MAX_BYTES, isJpeg, savePhoto, removePhoto, getPhotoLink };
+module.exports = { MAX_BYTES, isJpeg, savePhoto, removePhoto, deleteApprovedPhotos, getPhotoLink };

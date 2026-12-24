@@ -104,6 +104,73 @@ test('a bill goes from upload to approval and is paid exactly once', async () =>
   assert.ok((await request(admin, 'GET', '/api/bills/stats/summary')).body.today_expenses >= 1500.5);
 });
 
+async function approveFully(bill, contractor) {
+  for (const cookie of [contractor.cookie, admin]) {
+    assert.equal((await request(cookie, 'PATCH', `/api/bills/${bill.id}/approve`, {})).status, 200);
+  }
+}
+
+test('the photo is deleted at final approval, and only then', async () => {
+  const { contractor, laborer } = await addTeam();
+  const [bill, waiting] = [await submitBill(laborer), await submitBill(laborer)];
+  const photosOf = () => [...supabase.photos.keys()].filter(path => path.startsWith(`${laborer.id}/`)).length;
+  const find = async id => (await request(admin, 'GET', `/api/bills/${id}`)).body.bill;
+
+  await request(contractor.cookie, 'PATCH', `/api/bills/${bill.id}/approve`, {});
+  assert.equal(photosOf(), 2, 'the contractor approving keeps the photo');
+  await request(admin, 'PATCH', `/api/bills/${bill.id}/approve`, {});
+  assert.equal(photosOf(), 1);
+
+  const approved = await find(bill.id);
+  assert.deepEqual([approved.has_photo, approved.photo_deleted, approved.amount, approved.note], [false, true, 1500.5, 'Cement']);
+  assert.equal((await request(admin, 'GET', `/api/bills/${bill.id}/photo`)).status, 404);
+  assert.equal((await find(waiting.id)).has_photo, true);
+});
+
+test('a failed photo delete does not undo the approval and is retried', async () => {
+  const { contractor, laborer } = await addTeam();
+  const [first, second] = [await submitBill(laborer), await submitBill(laborer)];
+  const hasPhoto = async id => (await request(admin, 'GET', `/api/bills/${id}`)).body.bill.has_photo;
+  supabase.state.photoDeletesFail = true;
+  try {
+    await approveFully(first, contractor);
+  } finally {
+    supabase.state.photoDeletesFail = false;
+  }
+  assert.equal(await hasPhoto(first.id), true);
+  await approveFully(second, contractor);
+  assert.deepEqual([await hasPhoto(first.id), await hasPhoto(second.id)], [false, false]);
+});
+
+test('the expense summary counts approved bills in the right Indian month', async () => {
+  const { contractor, laborer } = await addTeam();
+  // Approval times in UTC; the first two fall on either side of midnight in India
+  const cases = [['100', '2031-01-31T18:29:00Z'], ['200', '2031-01-31T18:31:00Z'], ['300.25', '2031-03-10T06:00:00Z'], ['999', null]];
+  for (const [amount, approvedAt] of cases) {
+    const bill = await submitBill(laborer, amount);
+    if (!approvedAt) continue;
+    await approveFully(bill, contractor);
+    await supabase.db.query('update public.bills set admin_review_timestamp = $1 where id = $2', [approvedAt, bill.id]);
+  }
+  const get = (query, cookie = admin) => request(cookie, 'GET', `/api/reports/expenses?${query}`);
+
+  const february = (await get('month=2031-02&months=1')).body;
+  assert.deepEqual([february.total, february.bill_count, february.bills.length], [200, 1, 1]);
+
+  const quarter = (await get('month=2031-03&months=3')).body;
+  assert.equal(quarter.total, 600.25);
+  assert.deepEqual(quarter.months.map(m => [m.month, m.bills, m.amount]),
+    [['2031-01-01', 1, 100], ['2031-02-01', 1, 200], ['2031-03-01', 1, 300.25]]);
+  assert.deepEqual(quarter.contractors.map(c => [c.company, c.bills, c.amount]), [['Test Co', 3, 600.25]]);
+  assert.equal(quarter.laborers.length, 1);
+
+  const empty = (await get('month=2032-06&months=3')).body;
+  assert.deepEqual([empty.total, empty.bill_count, empty.months.length, empty.bills], [0, 0, 3, []]);
+
+  for (const bad of ['', 'month=2031-13', 'month=2031-02&months=2']) assert.equal((await get(bad)).status, 400);
+  for (const person of [contractor, laborer]) assert.equal((await get('month=2031-02', person.cookie)).status, 403);
+});
+
 test('rejection needs a valid reason and ends the review', async () => {
   const { contractor, laborer } = await addTeam();
   const bill = await submitBill(laborer);

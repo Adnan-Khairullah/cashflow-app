@@ -112,6 +112,7 @@ const ICON_PATHS = {
   bills: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>',
   check: '<path d="M4 4h16v16H4zM8 12l3 3 5-6"/>',
   money: '<path d="M7 5h10M7 9h10M7 5h3a4 4 0 010 8H7l7 7"/>',
+  chart: '<path d="M4 20h16M7 16v-4M12 16V6M17 16v-7"/>',
   people: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6M15 5a3.500 3.500 0 010 6.500M17.500 14.500c2 .8 3.500 2.700 3.500 5.500"/>',
   company: '<path d="M5 21V4h9v17M14 9h5v12M3 21h18M8 8h3M8 12h3M8 16h3"/>',
   addUser: '<circle cx="10" cy="8" r="4"/><path d="M3 21c0-5 3.500-7 7-7 1.500 0 3 .4 4.200 1.200M18 14v7M14.500 17.500h7"/>',
