@@ -3,21 +3,14 @@
     "builds": [
         {
             "src": "server/index.js",
-            "use": "@vercel/node"
-        },
-        {
-            "src": "public/**/*",
-            "use": "@vercel/static"
+            "use": "@vercel/node",
+            "config": { "includeFiles": ["public/**"] }
         }
     ],
     "routes": [
         {
-            "src": "/api/(.*)",
-            "dest": "server/index.js"
-        },
-        {
             "src": "/(.*)",
-            "dest": "public/$1"
+            "dest": "server/index.js"
         }
     ]
 }

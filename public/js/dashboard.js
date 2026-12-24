@@ -15,6 +15,10 @@ const Dashboard = {
         window.location.href = '/';
         return;
       }
+      if (data.must_change_password) {
+        window.location.href = '/password';
+        return;
+      }
       Dashboard.user = data.user;
       Dashboard.user.balance = data.balance || 0;
 
@@ -35,46 +39,47 @@ const Dashboard = {
     const role = Dashboard.user.role;
     let items = [];
 
+    // "tab" is the short name in the phone's bottom bar; items without one are in the menu only
     if (role === 'laborer') {
       items = [
-        { section: 'overview', icon: '📊', label: 'Dashboard' },
-        { section: 'upload', icon: '📷', label: 'Upload Bill' },
-        { section: 'bills', icon: '📋', label: 'My Bills' },
-        { section: 'transactions', icon: '💰', label: 'Transactions' },
+        { section: 'overview', icon: 'home', label: 'Home', tab: 'Home' },
+        { section: 'upload', icon: 'camera', label: 'Upload bill', tab: 'Upload bill' },
+        { section: 'bills', icon: 'bills', label: 'My bills', tab: 'My bills' },
+        { section: 'transactions', icon: 'money', label: 'Transactions', tab: 'Money' },
       ];
     } else if (role === 'contractor') {
       items = [
-        { section: 'overview', icon: '📊', label: 'Dashboard' },
-        { section: 'bills', icon: '📋', label: 'Review Bills', badge: 'pending' },
-        { section: 'laborers', icon: '👷', label: 'My Laborers' },
-        { section: 'transactions', icon: '💰', label: 'Transactions' },
+        { section: 'overview', icon: 'home', label: 'Home', tab: 'Home' },
+        { section: 'bills', icon: 'check', label: 'Review bills', tab: 'Review', badge: true },
+        { section: 'laborers', icon: 'people', label: 'My laborers', tab: 'Laborers' },
+        { section: 'transactions', icon: 'money', label: 'Transactions', tab: 'Money' },
       ];
     } else if (role === 'admin') {
       items = [
-        { section: 'overview', icon: '📊', label: 'Dashboard' },
-        { section: 'bills', icon: '📋', label: 'Pending Approvals', badge: 'pending' },
-        { section: 'allbills', icon: '📑', label: 'All Bills' },
-        { section: 'contractors', icon: '🏗', label: 'Contractors' },
-        { section: 'laborers', icon: '👷', label: 'All Laborers' },
-        { section: 'userscreds', icon: '👤', label: 'Users & Credentials' },
-        { section: 'transactions', icon: '💰', label: 'Transactions' },
+        { section: 'overview', icon: 'home', label: 'Home', tab: 'Home' },
+        { section: 'bills', icon: 'check', label: 'Approve bills', tab: 'Approve', badge: true },
+        { section: 'allbills', icon: 'bills', label: 'All bills', tab: 'All bills' },
+        { section: 'contractors', icon: 'company', label: 'Contractors' },
+        { section: 'laborers', icon: 'people', label: 'Laborers' },
+        { section: 'users', icon: 'account', label: 'Users', tab: 'Users' },
+        { section: 'adduser', icon: 'addUser', label: 'Add user' },
+        { section: 'transactions', icon: 'money', label: 'Transactions' },
       ];
     }
 
-    nav.innerHTML = `
-      <div class="nav-section-title">Navigation</div>
-      ${items.map(item => `
-        <div class="nav-item ${item.section === Dashboard.currentSection ? 'active' : ''}"
-             data-section="${item.section}">
-          <span class="nav-item-icon">${item.icon}</span>
-          <span>${item.label}</span>
-          ${item.badge ? `<span class="nav-item-badge" id="badge-${item.section}" style="display:none">0</span>` : ''}
-        </div>
-      `).join('')}
+    const renderItem = (item, className, label) => `
+      <button type="button" class="${className}" data-section="${item.section}">
+        ${icon(item.icon, 'nav-item-icon')}
+        <span>${label}</span>
+        ${item.badge ? '<span class="nav-item-badge" hidden></span>' : ''}
+      </button>
     `;
+    const tabBar = document.getElementById('tabBar');
+    nav.innerHTML = items.map(item => renderItem(item, 'nav-item', item.label)).join('');
+    tabBar.innerHTML = items.filter(item => item.tab).map(item => renderItem(item, 'tab-item', item.tab)).join('');
 
     // Click handlers
-    nav.querySelectorAll('.nav-item').forEach(el => {
+    document.querySelectorAll('[data-section]').forEach(el => {
       el.addEventListener('click', () => {
         Dashboard.navigateTo(el.dataset.section);
         // Close mobile menu
@@ -92,14 +97,11 @@ const Dashboard = {
       const data = await API.get('/api/bills/stats/summary');
       if (!data) return;
 
-      if (Dashboard.user.role === 'contractor' && data.pending_reviews > 0) {
-        const badge = document.getElementById('badge-bills');
-        if (badge) { badge.textContent = data.pending_reviews; badge.style.display = ''; }
-      }
-      if (Dashboard.user.role === 'admin' && data.pending_approvals > 0) {
-        const badge = document.getElementById('badge-bills');
-        if (badge) { badge.textContent = data.pending_approvals; badge.style.display = ''; }
-      }
+      const waiting = data.pending_reviews || data.pending_approvals || 0;
+      document.querySelectorAll('.nav-item-badge').forEach(badge => {
+        badge.textContent = waiting;
+        badge.hidden = waiting === 0;
+      });
     } catch {}
   },
 
@@ -130,7 +132,7 @@ const Dashboard = {
     Dashboard.currentSection = section;
 
     // Update active nav item
-    document.querySelectorAll('.nav-item').forEach(el => {
+    document.querySelectorAll('[data-section]').forEach(el => {
       el.classList.toggle('active', el.dataset.section === section);
     });
 
@@ -144,10 +146,11 @@ const Dashboard = {
 
     try {
       await Dashboard.renderSection(section, content);
+      Dashboard.labelTables(content);
+      window.scrollTo(0, 0);
     } catch (err) {
       content.innerHTML = `
         <div class="empty-state">
-          <div class="empty-state-icon">⚠️</div>
           <div class="empty-state-text">Error loading content</div>
           <div class="empty-state-hint">${escapeHtml(err.message)}</div>
         </div>
@@ -177,8 +180,11 @@ const Dashboard = {
       case 'contractors':
         await Dashboard.renderContractors(container);
         break;
-      case 'userscreds':
-        Dashboard.renderUsersCredentials(container);
+      case 'users':
+        await Dashboard.renderUsers(container);
+        break;
+      case 'adduser':
+        await Dashboard.renderAddUser(container);
         break;
       case 'transactions':
         await Dashboard.renderTransactions(container);
@@ -186,7 +192,21 @@ const Dashboard = {
     }
   },
 
+  // On phones each table row becomes a block, so every cell needs its column name
+  labelTables(root) {
+    root.querySelectorAll('.data-table').forEach(table => {
+      const labels = [...table.querySelectorAll('th')].map(th => th.textContent);
+      table.querySelectorAll('tbody tr').forEach(row => {
+        [...row.cells].forEach((cell, i) => {
+          cell.dataset.label = labels[i];
+          cell.classList.toggle('is-empty', !cell.textContent.trim());
+        });
+      });
+    });
+  },
+
   refreshCurrentSection() {
+    Dashboard.updateBadges();
     Dashboard.navigateTo(Dashboard.currentSection);
   },
 
@@ -203,36 +223,32 @@ const Dashboard = {
       header = `
         <div class="page-header">
           <h1 class="page-title">Welcome, ${escapeHtml(Dashboard.user.full_name.split(' ')[0])}</h1>
-          <p class="page-subtitle">Assigned to: ${escapeHtml(Dashboard.user.contractor_name || 'N/A')}</p>
+          <p class="page-subtitle">Your contractor: ${escapeHtml(Dashboard.user.contractor_name || 'not set')}</p>
         </div>
       `;
       statsHtml = `
         <div class="stats-grid">
-          <div class="stat-card">
+          <div class="stat-card green">
             <div class="stat-card-header">
               <span class="stat-card-label">Current Balance</span>
-              <div class="stat-card-icon green">💰</div>
             </div>
-            <div class="stat-card-value currency">${Number(stats.balance || 0).toLocaleString('en-IN')}</div>
+            <div class="stat-card-value">${formatCurrency(stats.balance || 0)}</div>
           </div>
-          <div class="stat-card">
+          <div class="stat-card orange">
             <div class="stat-card-header">
               <span class="stat-card-label">Pending Bills</span>
-              <div class="stat-card-icon orange">⏳</div>
             </div>
             <div class="stat-card-value">${stats.pending_bills || 0}</div>
           </div>
-          <div class="stat-card">
+          <div class="stat-card green">
             <div class="stat-card-header">
               <span class="stat-card-label">Approved Bills</span>
-              <div class="stat-card-icon green">✓</div>
             </div>
             <div class="stat-card-value">${stats.approved_bills || 0}</div>
           </div>
-          <div class="stat-card">
+          <div class="stat-card blue">
             <div class="stat-card-header">
               <span class="stat-card-label">Total Bills</span>
-              <div class="stat-card-icon blue">📋</div>
             </div>
             <div class="stat-card-value">${stats.total_bills || 0}</div>
           </div>
@@ -247,31 +263,27 @@ const Dashboard = {
       `;
       statsHtml = `
         <div class="stats-grid">
-          <div class="stat-card">
+          <div class="stat-card orange">
             <div class="stat-card-header">
               <span class="stat-card-label">Pending Reviews</span>
-              <div class="stat-card-icon orange">📋</div>
             </div>
             <div class="stat-card-value">${stats.pending_reviews || 0}</div>
           </div>
-          <div class="stat-card">
+          <div class="stat-card green">
             <div class="stat-card-header">
               <span class="stat-card-label">Approved Today</span>
-              <div class="stat-card-icon green">✓</div>
             </div>
             <div class="stat-card-value">${stats.approved_today || 0}</div>
           </div>
-          <div class="stat-card">
+          <div class="stat-card red">
             <div class="stat-card-header">
               <span class="stat-card-label">Rejected Bills</span>
-              <div class="stat-card-icon red">✕</div>
             </div>
             <div class="stat-card-value">${stats.rejected_bills || 0}</div>
           </div>
-          <div class="stat-card">
+          <div class="stat-card blue">
             <div class="stat-card-header">
               <span class="stat-card-label">Active Laborers</span>
-              <div class="stat-card-icon blue">👷</div>
             </div>
             <div class="stat-card-value">${stats.active_laborers || 0}</div>
           </div>
@@ -286,38 +298,33 @@ const Dashboard = {
       `;
       statsHtml = `
         <div class="stats-grid">
-          <div class="stat-card">
+          <div class="stat-card orange">
             <div class="stat-card-header">
               <span class="stat-card-label">Pending Approvals</span>
-              <div class="stat-card-icon orange">📋</div>
             </div>
             <div class="stat-card-value">${stats.pending_approvals || 0}</div>
           </div>
-          <div class="stat-card">
+          <div class="stat-card green">
             <div class="stat-card-header">
               <span class="stat-card-label">Today's Expenses</span>
-              <div class="stat-card-icon green">💰</div>
             </div>
-            <div class="stat-card-value currency">${Number(stats.today_expenses || 0).toLocaleString('en-IN')}</div>
+            <div class="stat-card-value">${formatCurrency(stats.today_expenses || 0)}</div>
           </div>
-          <div class="stat-card">
+          <div class="stat-card blue">
             <div class="stat-card-header">
               <span class="stat-card-label">Monthly Expenses</span>
-              <div class="stat-card-icon blue">📈</div>
             </div>
-            <div class="stat-card-value currency">${Number(stats.month_expenses || 0).toLocaleString('en-IN')}</div>
+            <div class="stat-card-value">${formatCurrency(stats.month_expenses || 0)}</div>
           </div>
-          <div class="stat-card">
+          <div class="stat-card blue">
             <div class="stat-card-header">
               <span class="stat-card-label">Contractors</span>
-              <div class="stat-card-icon blue">🏗</div>
             </div>
             <div class="stat-card-value">${stats.active_contractors || 0}</div>
           </div>
-          <div class="stat-card">
+          <div class="stat-card orange">
             <div class="stat-card-header">
               <span class="stat-card-label">Laborers</span>
-              <div class="stat-card-icon orange">👷</div>
             </div>
             <div class="stat-card-value">${stats.active_laborers || 0}</div>
           </div>
@@ -329,7 +336,10 @@ const Dashboard = {
     const billsData = await API.get('/api/bills');
     const recentBills = (billsData.bills || []).slice(0, 5);
 
-    container.innerHTML = header + statsHtml;
+    const uploadButton = role === 'laborer'
+      ? `<button class="btn btn-primary btn-block home-action" onclick="Dashboard.navigateTo('upload')">${icon('camera')} Upload a bill</button>`
+      : '';
+    container.innerHTML = header + uploadButton + statsHtml;
 
     if (recentBills.length > 0) {
       container.innerHTML += `
@@ -346,7 +356,7 @@ const Dashboard = {
     container.innerHTML = `
       <div class="page-header">
         <h1 class="page-title">Upload Bill</h1>
-        <p class="page-subtitle">Take a photo or upload an image of your bill</p>
+        <p class="page-subtitle">Your contractor gets it as soon as you send it</p>
       </div>
       ${Bills.renderUploadForm()}
     `;
@@ -393,7 +403,7 @@ const Dashboard = {
     container.innerHTML = `
       <div class="page-header">
         <h1 class="page-title">All Bills</h1>
-        <p class="page-subtitle">Complete bill history across all contractors</p>
+        <p class="page-subtitle">The 500 most recent bills across all contractors</p>
       </div>
       ${Bills.renderBillsList(data.bills || [], 'admin')}
     `;
@@ -409,7 +419,6 @@ const Dashboard = {
     if (laborers.length === 0) {
       rows = `
         <div class="empty-state">
-          <div class="empty-state-icon">👷</div>
           <div class="empty-state-text">No laborers found</div>
         </div>
       `;
@@ -467,7 +476,6 @@ const Dashboard = {
     if (contractors.length === 0) {
       rows = `
         <div class="empty-state">
-          <div class="empty-state-icon">🏗</div>
           <div class="empty-state-text">No contractors found</div>
         </div>
       `;
@@ -512,174 +520,168 @@ const Dashboard = {
     `;
   },
 
-  // ─── Users & Credentials (Admin) ──────────────────────────────────────
+  // ─── Users (Admin) ─────────────────────────────────────────────────────
 
-  async renderUsersCredentials(container) {
-    // ─── Creation form (same as before) ────────────────────────────────
+  async renderUsers(container) {
     container.innerHTML = `
-      <div class="page-header">
-        <h1 class="page-title">Users & Credentials</h1>
-        <p class="page-subtitle">Create accounts, reset passwords, or remove users</p>
-      </div>
-      <div class="card" style="max-width: 520px;">
-        <div class="card-header">
-          <h3 class="card-title">Create New User</h3>
+      <div class="page-header page-header-row">
+        <div>
+          <h1 class="page-title">Users</h1>
+          <p class="page-subtitle">Reset passwords, or turn accounts off and on</p>
         </div>
-        <div class="card-body">
-          <form id="createUserForm" autocomplete="off">
-            <div class="form-group">
-              <label class="form-label" for="cu_role">Role</label>
-              <select class="form-input" id="cu_role" required>
-                <option value="">— Select Role —</option>
-                <option value="contractor">Contractor</option>
-                <option value="laborer">Laborer</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="cu_full_name">Full Name</label>
-              <input type="text" class="form-input" id="cu_full_name" required placeholder="e.g. Vikram Singh">
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="cu_username">Username</label>
-              <input type="text" class="form-input" id="cu_username" required placeholder="e.g. vikram">
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="cu_password">Password</label>
-              <input type="text" class="form-input" id="cu_password" required placeholder="Temporary password">
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="cu_phone">Phone (optional)</label>
-              <input type="text" class="form-input" id="cu_phone" placeholder="e.g. 9876543210">
-            </div>
-            <div class="form-group" id="cu_company_group" style="display:none;">
-              <label class="form-label" for="cu_company">Company Name</label>
-              <input type="text" class="form-input" id="cu_company" placeholder="e.g. Singh Construction">
-            </div>
-            <div class="form-group" id="cu_contractor_group" style="display:none;">
-              <label class="form-label" for="cu_contractor">Contractor</label>
-              <select class="form-input" id="cu_contractor">
-                <option value="">— Select Contractor —</option>
-              </select>
-            </div>
-            <div class="form-error" id="cu_error" style="display:none;">
-              <span>⚠</span>
-              <span id="cu_error_text"></span>
-            </div>
-            <button type="submit" class="btn btn-primary btn-block" id="cu_btn">
-              Create User
-            </button>
-            <div class="form-success" id="cu_success" style="display:none;">
-              <span>✓</span>
-              <span id="cu_success_text"></span>
-            </div>
-          </form>
-        </div>
+        <button class="btn btn-primary" onclick="Dashboard.navigateTo('adduser')">${icon('addUser')} Add user</button>
       </div>
-      <div id="usersCredentialsTable" style="margin-top: var(--space-4);">
-        <div class="empty-state" style="padding: var(--space-8);">
-          <div class="spinner" style="border-color: var(--color-gray-300); border-top-color: var(--color-primary); width:32px; height:32px; margin: 0 auto var(--space-4);"></div>
-          <div class="empty-state-text" style="font-size: var(--font-size-sm);">Loading users...</div>
-        </div>
-      </div>
+      <div id="usersTable"></div>
     `;
-
-    // ─── Create user form logic ────────────────────────────────────────
-    const roleSelect = document.getElementById('cu_role');
-    const companyGroup = document.getElementById('cu_company_group');
-    const contractorGroup = document.getElementById('cu_contractor_group');
-    const companyInput = document.getElementById('cu_company');
-    const contractorInput = document.getElementById('cu_contractor');
-
-    (async () => {
-      try {
-        const data = await API.get('/api/users/contractors');
-        const contractors = data.contractors || [];
-        contractors.forEach(c => {
-          const opt = document.createElement('option');
-          opt.value = c.user_id;
-          opt.textContent = `${c.full_name} (${c.user_id})${c.company_name ? ' — ' + c.company_name : ''}`;
-          contractorInput.appendChild(opt);
-        });
-      } catch {}
-    })();
-
-    roleSelect.addEventListener('change', () => {
-      const val = roleSelect.value;
-      companyGroup.style.display = val === 'contractor' ? '' : 'none';
-      contractorGroup.style.display = val === 'laborer' ? '' : 'none';
-      companyInput.required = val === 'contractor';
-      contractorInput.required = val === 'laborer';
-    });
-
-    const form = document.getElementById('createUserForm');
-    const errorDiv = document.getElementById('cu_error');
-    const errorText = document.getElementById('cu_error_text');
-    const successDiv = document.getElementById('cu_success');
-    const successText = document.getElementById('cu_success_text');
-    const btn = document.getElementById('cu_btn');
-
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      errorDiv.style.display = 'none';
-      successDiv.style.display = 'none';
-
-      const payload = {
-        username: document.getElementById('cu_username').value.trim(),
-        password: document.getElementById('cu_password').value.trim(),
-        full_name: document.getElementById('cu_full_name').value.trim(),
-        phone: document.getElementById('cu_phone').value.trim(),
-        role: roleSelect.value,
-      };
-
-      if (!payload.username || !payload.password || !payload.full_name || !payload.role) {
-        errorText.textContent = 'Please fill in all required fields';
-        errorDiv.style.display = '';
-        return;
-      }
-
-      if (payload.role === 'contractor') {
-        payload.company_name = companyInput.value.trim();
-      } else if (payload.role === 'laborer') {
-        payload.contractor_id = contractorInput.value.trim();
-        if (!payload.contractor_id) {
-          errorText.textContent = 'Contractor is required for laborers';
-          errorDiv.style.display = '';
-          return;
-        }
-      }
-
-      btn.disabled = true;
-      btn.textContent = 'Creating...';
-
-      try {
-        const data = await API.post('/api/users/create', payload);
-        if (data && data.success) {
-          const u = data.user;
-          successText.textContent = `Created ${u.role}: ${u.full_name} (${u.username}, ${u.user_id})`;
-          successDiv.style.display = '';
-          form.reset();
-          roleSelect.value = '';
-          companyGroup.style.display = 'none';
-          contractorGroup.style.display = 'none';
-          document.getElementById('cu_username').focus();
-          // Refresh the users table
-          Dashboard.loadUsersTable();
-        }
-      } catch (err) {
-        errorText.textContent = err.message;
-        errorDiv.style.display = '';
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Create User';
-      }
-    });
-
-    // ─── Load users table ──────────────────────────────────────────────
     await Dashboard.loadUsersTable();
   },
 
+  // ─── Add user (Admin) ──────────────────────────────────────────────────
+
+  async renderAddUser(container) {
+    const { contractors } = await API.get('/api/users/contractors');
+    const active = contractors.filter(c => c.active);
+
+    container.innerHTML = `
+      <div class="page-header">
+        <h1 class="page-title">Add user</h1>
+        <p class="page-subtitle">They'll choose their own password the first time they sign in</p>
+      </div>
+      <div class="card narrow">
+        <form class="card-body" id="addUserForm" autocomplete="off">
+          <fieldset class="choices">
+            <legend class="form-label">Who are you adding?</legend>
+            <label class="choice">
+              <input type="radio" name="role" value="laborer" ${active.length ? 'checked' : 'disabled'}>
+              <span><strong>Laborer</strong>Sends bills</span>
+            </label>
+            <label class="choice">
+              <input type="radio" name="role" value="contractor" ${active.length ? '' : 'checked'}>
+              <span><strong>Contractor</strong>Checks bills</span>
+            </label>
+          </fieldset>
+          ${active.length ? '' : '<p class="form-hint">Add a contractor first. Every laborer needs one.</p>'}
+
+          <div class="form-group">
+            <label class="form-label" for="newFullName">Full name</label>
+            <input type="text" class="form-input" id="newFullName" autocapitalize="words" required>
+          </div>
+          <div class="form-group" id="contractorGroup">
+            <label class="form-label" for="newContractor">Their contractor</label>
+            <select class="form-input" id="newContractor">
+              <option value="">Choose a contractor</option>
+              ${active.map(c => `<option value="${escapeHtml(c.user_id)}">${escapeHtml(c.full_name)}${c.company_name ? `, ${escapeHtml(c.company_name)}` : ''}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group" id="companyGroup">
+            <label class="form-label" for="newCompany">Company name</label>
+            <input type="text" class="form-input" id="newCompany">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="newPhone">Phone (optional)</label>
+            <input type="tel" class="form-input" id="newPhone">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="newUsername">Username</label>
+            <input type="text" class="form-input" id="newUsername" autocapitalize="none" spellcheck="false" required>
+            <p class="form-hint">Small letters and no spaces, so it's easy to type</p>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="newTempPassword">Temporary password</label>
+            <input type="text" class="form-input" id="newTempPassword" minlength="8" autocapitalize="none" spellcheck="false" required>
+          </div>
+
+          <div class="form-error" id="addUserError" role="alert"><span id="addUserErrorText"></span></div>
+          <button type="submit" class="btn btn-primary btn-block" id="addUserBtn">Add user</button>
+        </form>
+      </div>
+    `;
+
+    const field = id => document.getElementById(id);
+    const form = field('addUserForm');
+    const usernameInput = field('newUsername');
+    const button = field('addUserBtn');
+
+    field('newTempPassword').value = Dashboard.makeTemporaryPassword();
+    usernameInput.addEventListener('input', () => {
+      usernameInput.value = usernameInput.value.toLowerCase().replace(/\s/g, '');
+    });
+
+    const showRoleFields = () => {
+      const isLaborer = form.role.value === 'laborer';
+      field('contractorGroup').hidden = !isLaborer;
+      field('companyGroup').hidden = isLaborer;
+      field('newContractor').required = isLaborer;
+      field('newCompany').required = !isLaborer;
+    };
+    form.role.forEach(radio => radio.addEventListener('change', showRoleFields));
+    showRoleFields();
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      field('addUserError').classList.remove('visible');
+      button.disabled = true;
+      button.textContent = 'Adding...';
+      const role = form.role.value;
+      const password = field('newTempPassword').value.trim();
+      try {
+        const data = await API.post('/api/users/create', {
+          role,
+          password,
+          full_name: field('newFullName').value.trim(),
+          phone: field('newPhone').value.trim(),
+          username: usernameInput.value,
+          company_name: role === 'contractor' ? field('newCompany').value.trim() : '',
+          contractor_id: role === 'laborer' ? field('newContractor').value : null,
+        });
+        if (data) Dashboard.renderUserAdded(container, data.user, password);
+      } catch (err) {
+        field('addUserErrorText').textContent = err.message;
+        field('addUserError').classList.add('visible');
+        button.disabled = false;
+        button.textContent = 'Add user';
+      }
+    });
+  },
+
+  // Eight digits: easy to read out and type on a phone. It only works until first sign-in.
+  makeTemporaryPassword() {
+    return [...crypto.getRandomValues(new Uint32Array(8))].map(n => n % 10).join('');
+  },
+
+  renderUserAdded(container, user, password) {
+    container.innerHTML = `
+      <div class="page-header">
+        <h1 class="page-title">${escapeHtml(user.full_name)} can sign in now</h1>
+        <p class="page-subtitle">Send them these details. The password won't be shown again.</p>
+      </div>
+      <div class="card narrow">
+        <div class="card-body">
+          <dl class="sign-in-details">
+            <div><dt>Website</dt><dd>${escapeHtml(window.location.origin)}</dd></div>
+            <div><dt>Username</dt><dd>${escapeHtml(user.username)}</dd></div>
+            <div><dt>Temporary password</dt><dd>${escapeHtml(password)}</dd></div>
+          </dl>
+          <button class="btn btn-primary btn-block" id="copyDetailsBtn">Copy details</button>
+          <button class="btn btn-outline btn-block" id="addAnotherBtn">Add another user</button>
+        </div>
+      </div>
+    `;
+    document.getElementById('copyDetailsBtn').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(
+          `CashFlow sign-in\n${window.location.origin}\nUsername: ${user.username}\nTemporary password: ${password}`);
+        showToast('Details copied', 'success');
+      } catch {
+        showToast('Could not copy. Please write the details down.', 'error');
+      }
+    });
+    document.getElementById('addAnotherBtn').addEventListener('click', () => Dashboard.navigateTo('adduser'));
+    window.scrollTo(0, 0);
+  },
+
   async loadUsersTable() {
-    const tableContainer = document.getElementById('usersCredentialsTable');
+    const tableContainer = document.getElementById('usersTable');
     if (!tableContainer) return;
 
     let users;
@@ -689,7 +691,6 @@ const Dashboard = {
     } catch {
       tableContainer.innerHTML = `
         <div class="empty-state">
-          <div class="empty-state-icon">⚠️</div>
           <div class="empty-state-text">Failed to load users</div>
         </div>
       `;
@@ -699,8 +700,7 @@ const Dashboard = {
     if (users.length === 0) {
       tableContainer.innerHTML = `
         <div class="empty-state">
-          <div class="empty-state-icon">👤</div>
-          <div class="empty-state-text">No users found</div>
+          <div class="empty-state-text">No users yet</div>
         </div>
       `;
       return;
@@ -721,6 +721,7 @@ const Dashboard = {
                 <th>Name</th>
                 <th>Username</th>
                 <th>Role</th>
+                <th>Status</th>
                 <th>Phone</th>
                 <th>Actions</th>
               </tr>
@@ -730,13 +731,16 @@ const Dashboard = {
                 <tr>
                   <td><strong>${escapeHtml(u.user_id)}</strong></td>
                   <td>${escapeHtml(u.full_name)}</td>
-                  <td><code>${escapeHtml(u.username)}</code></td>
+                  <td>${escapeHtml(u.username)}</td>
                   <td><span class="role-badge role-${u.role}">${roleLabels[u.role] || u.role}</span></td>
+                  <td><span class="status-badge ${u.active ? 'status-approved' : 'status-cancelled'}">${u.active ? 'Active' : 'Inactive'}</span></td>
                   <td>${escapeHtml(u.phone || '—')}</td>
                   <td>
                     <div class="action-btn-group">
                       <button class="btn btn-outline btn-xs reset-pwd-btn" data-userid="${escapeHtml(u.user_id)}" data-name="${escapeHtml(u.full_name)}" data-username="${escapeHtml(u.username)}">Reset Password</button>
-                      <button class="btn btn-danger btn-xs delete-user-btn" data-userid="${escapeHtml(u.user_id)}" data-name="${escapeHtml(u.full_name)}" data-role="${u.role}">Delete</button>
+                      ${u.active
+                        ? `<button class="btn btn-danger btn-xs deactivate-user-btn" data-userid="${escapeHtml(u.user_id)}" data-name="${escapeHtml(u.full_name)}" data-role="${u.role}">Deactivate</button>`
+                        : `<button class="btn btn-success btn-xs reactivate-user-btn" data-userid="${escapeHtml(u.user_id)}" data-name="${escapeHtml(u.full_name)}">Reactivate</button>`}
                     </div>
                   </td>
                 </tr>
@@ -746,6 +750,8 @@ const Dashboard = {
         </div>
       </div>
     `;
+
+    Dashboard.labelTables(tableContainer);
 
     // ─── Reset Password handlers ──────────────────────────────────────
     document.querySelectorAll('.reset-pwd-btn').forEach(btn => {
@@ -757,13 +763,24 @@ const Dashboard = {
       });
     });
 
-    // ─── Delete User handlers ─────────────────────────────────────────
-    document.querySelectorAll('.delete-user-btn').forEach(btn => {
+    // ─── Deactivate / reactivate handlers ─────────────────────────────
+    document.querySelectorAll('.deactivate-user-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        const userId = btn.dataset.userid;
-        const userName = btn.dataset.name;
-        const userRole = btn.dataset.role;
-        Dashboard.showDeleteUserModal(userId, userName, userRole);
+        Dashboard.showDeactivateUserModal(btn.dataset.userid, btn.dataset.name, btn.dataset.role);
+      });
+    });
+
+    document.querySelectorAll('.reactivate-user-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          await API.patch(`/api/users/${btn.dataset.userid}/active`, { active: true });
+          showToast(`Reactivated ${btn.dataset.name}`, 'success');
+          Dashboard.loadUsersTable();
+        } catch (err) {
+          showToast(err.message, 'error');
+          btn.disabled = false;
+        }
       });
     });
   },
@@ -792,9 +809,9 @@ const Dashboard = {
 
     confirmBtn.onclick = async () => {
       const password = input.value.trim();
-      if (!password || password.length < 4) {
-        errorText.textContent = 'Password must be at least 4 characters';
-        errorDiv.style.display = '';
+      if (!password || password.length < 8) {
+        errorText.textContent = 'Password must be at least 8 characters';
+        errorDiv.style.display = 'flex';
         return;
       }
       confirmBtn.disabled = true;
@@ -805,7 +822,7 @@ const Dashboard = {
         cleanup();
       } catch (err) {
         errorText.textContent = err.message;
-        errorDiv.style.display = '';
+        errorDiv.style.display = 'flex';
       } finally {
         confirmBtn.disabled = false;
         confirmBtn.textContent = 'Reset Password';
@@ -817,21 +834,21 @@ const Dashboard = {
     input.focus();
   },
 
-  // ─── Delete User Modal ────────────────────────────────────────────────
+  // ─── Deactivate User Modal ────────────────────────────────────────────────
 
-  showDeleteUserModal(userId, userName, userRole) {
-    document.getElementById('deleteUserInfo').textContent = `${userName} (${userId}) — ${userRole}`;
-    document.getElementById('deleteUserError').style.display = 'none';
-    document.getElementById('deleteUserModal').classList.add('visible');
+  showDeactivateUserModal(userId, userName, userRole) {
+    document.getElementById('deactivateUserInfo').textContent = `${userName} (${userId}) — ${userRole}`;
+    document.getElementById('deactivateUserError').style.display = 'none';
+    document.getElementById('deactivateUserModal').classList.add('visible');
 
-    const confirmBtn = document.getElementById('deleteUserConfirmBtn');
-    const cancelBtn = document.getElementById('deleteUserCancelBtn');
-    const closeBtn = document.getElementById('deleteUserModalClose');
-    const errorDiv = document.getElementById('deleteUserError');
-    const errorText = document.getElementById('deleteUserErrorText');
+    const confirmBtn = document.getElementById('deactivateUserConfirmBtn');
+    const cancelBtn = document.getElementById('deactivateUserCancelBtn');
+    const closeBtn = document.getElementById('deactivateUserModalClose');
+    const errorDiv = document.getElementById('deactivateUserError');
+    const errorText = document.getElementById('deactivateUserErrorText');
 
     const cleanup = () => {
-      document.getElementById('deleteUserModal').classList.remove('visible');
+      document.getElementById('deactivateUserModal').classList.remove('visible');
       confirmBtn.onclick = null;
       cancelBtn.onclick = null;
       closeBtn.onclick = null;
@@ -839,19 +856,19 @@ const Dashboard = {
 
     confirmBtn.onclick = async () => {
       confirmBtn.disabled = true;
-      confirmBtn.textContent = 'Deleting...';
+      confirmBtn.textContent = 'Deactivating...';
       try {
-        await API.delete(`/api/users/${userId}`);
-        showToast(`Deleted ${userName}`, 'success');
+        await API.patch(`/api/users/${userId}/active`, { active: false });
+        showToast(`Deactivated ${userName}`, 'success');
         // Refresh the users table
         Dashboard.loadUsersTable();
         cleanup();
       } catch (err) {
         errorText.textContent = err.message;
-        errorDiv.style.display = '';
+        errorDiv.style.display = 'flex';
       } finally {
         confirmBtn.disabled = false;
-        confirmBtn.textContent = 'Delete User';
+        confirmBtn.textContent = 'Deactivate';
       }
     };
 
@@ -869,7 +886,6 @@ const Dashboard = {
     if (transactions.length === 0) {
       rows = `
         <div class="empty-state">
-          <div class="empty-state-icon">💰</div>
           <div class="empty-state-text">No transactions yet</div>
           <div class="empty-state-hint">Transactions appear when bills are approved</div>
         </div>
@@ -897,7 +913,7 @@ const Dashboard = {
                   <tr>
                     <td>${formatDateTime(t.created_at)}</td>
                     <td><strong>${escapeHtml(t.bill_number || '—')}</strong></td>
-                    ${Dashboard.user.role !== 'laborer' ? `<td>${escapeHtml(t.laborer_name || t.user_name || '—')}</td>` : ''}
+                    ${Dashboard.user.role !== 'laborer' ? `<td>${escapeHtml(t.user_name || '—')}</td>` : ''}
                     <td><strong>${formatCurrency(t.amount)}</strong></td>
                     <td><span class="status-badge ${t.type === 'credit' ? 'status-approved' : 'status-pending_admin'}">${t.type}</span></td>
                     <td>${escapeHtml(t.description || '—')}</td>

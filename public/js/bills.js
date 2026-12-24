@@ -2,6 +2,39 @@
  * Bills module — Upload, list, approve/reject
  */
 
+// Photos are shrunk on the phone to save storage and mobile data.
+const PHOTO_MAX_SIDE = 1280;
+const PHOTO_TARGET_BYTES = 200 * 1024;
+
+async function shrinkPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+
+    const scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+    let blob;
+    // Stop at 0.5: below that, small print on bills gets hard to read.
+    for (const quality of [0.75, 0.6, 0.5]) {
+      blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+      if (blob && blob.size <= PHOTO_TARGET_BYTES) break;
+    }
+    if (!blob) throw new Error('Could not process photo');
+    return blob;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 const Bills = {
   // ─── Upload Bill Form (Laborer) ──────────────────────────────────────────
 
@@ -9,37 +42,34 @@ const Bills = {
     return `
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">Upload New Bill</h3>
+          <h3 class="card-title">Bill photo</h3>
         </div>
         <div class="card-body">
           <form id="uploadBillForm">
             <div class="upload-zone" id="uploadZone">
-              <div class="upload-zone-icon">📷</div>
-              <div class="upload-zone-text">Click or drag to upload bill photo</div>
-              <div class="upload-zone-hint">JPG, PNG, WEBP — Max 10MB</div>
-              <input type="file" id="billPhotoInput" accept="image/*" capture="environment" hidden>
+              <button type="button" class="btn btn-primary" id="takePhotoBtn">${icon('camera')} Take photo</button>
+              <button type="button" class="btn btn-outline" id="choosePhotoBtn">Choose from gallery</button>
+              <p class="upload-zone-hint">Keep the whole bill in the photo, with the amount easy to read.</p>
+              <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
+              <input type="file" id="galleryInput" accept="image/*" hidden>
             </div>
-            <div id="uploadPreviewContainer" style="display:none; text-align:center; margin-top: var(--space-4);">
-              <div class="upload-preview">
-                <img id="uploadPreviewImg" src="" alt="Preview">
-                <button type="button" class="upload-preview-remove" id="removePhotoBtn">✕</button>
+            <div class="upload-preview" id="uploadPreviewContainer" hidden>
+              <img id="uploadPreviewImg" alt="Your bill photo">
+              <button type="button" class="btn btn-outline btn-sm" id="changePhotoBtn">Change photo</button>
+            </div>
+
+            <div class="upload-fields">
+              <div class="form-group">
+                <label class="form-label" for="billAmount">Amount (₹)</label>
+                <input type="number" class="form-input" id="billAmount" inputmode="decimal" step="0.01" min="0.01" max="99999999" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="billNote">What was it for? (optional)</label>
+                <input type="text" class="form-input" id="billNote" maxlength="500">
               </div>
             </div>
 
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); margin-top: var(--space-5);">
-              <div class="form-group" style="margin-bottom:0;">
-                <label class="form-label" for="billAmount">Amount (₹) *</label>
-                <input type="number" class="form-input" id="billAmount" placeholder="e.g. 1500" step="0.01" min="1" required>
-              </div>
-              <div class="form-group" style="margin-bottom:0;">
-                <label class="form-label" for="billNote">Note (Optional)</label>
-                <input type="text" class="form-input" id="billNote" placeholder="e.g. Cement purchase">
-              </div>
-            </div>
-
-            <button type="submit" class="btn btn-primary btn-block" id="submitBillBtn" style="margin-top: var(--space-5);">
-              Submit Bill
-            </button>
+            <button type="submit" class="btn btn-primary btn-block" id="submitBillBtn">Send bill</button>
           </form>
         </div>
       </div>
@@ -48,62 +78,46 @@ const Bills = {
 
   initUploadForm() {
     const zone = document.getElementById('uploadZone');
-    const fileInput = document.getElementById('billPhotoInput');
     const previewContainer = document.getElementById('uploadPreviewContainer');
     const previewImg = document.getElementById('uploadPreviewImg');
-    const removeBtn = document.getElementById('removePhotoBtn');
     const form = document.getElementById('uploadBillForm');
     const submitBtn = document.getElementById('submitBillBtn');
 
-    if (!zone) return;
+    let selectedPhoto = null;
 
-    let selectedFile = null;
-
-    zone.addEventListener('click', () => fileInput.click());
-
-    zone.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      zone.classList.add('dragover');
+    [['takePhotoBtn', 'cameraInput'], ['choosePhotoBtn', 'galleryInput']].forEach(([buttonId, inputId]) => {
+      const input = document.getElementById(inputId);
+      document.getElementById(buttonId).addEventListener('click', () => input.click());
+      input.addEventListener('change', async () => {
+        if (input.files.length > 0) await handleFile(input.files[0]);
+        input.value = ''; // so the same photo can be picked again
+      });
     });
 
-    zone.addEventListener('dragleave', () => {
-      zone.classList.remove('dragover');
+    document.getElementById('changePhotoBtn').addEventListener('click', () => {
+      selectedPhoto = null;
+      previewContainer.hidden = true;
+      zone.hidden = false;
     });
 
-    zone.addEventListener('drop', (e) => {
-      e.preventDefault();
-      zone.classList.remove('dragover');
-      if (e.dataTransfer.files.length > 0) {
-        handleFile(e.dataTransfer.files[0]);
-      }
-    });
-
-    fileInput.addEventListener('change', () => {
-      if (fileInput.files.length > 0) {
-        handleFile(fileInput.files[0]);
-      }
-    });
-
-    removeBtn.addEventListener('click', () => {
-      selectedFile = null;
-      fileInput.value = '';
-      previewContainer.style.display = 'none';
-      zone.style.display = '';
-    });
-
-    function handleFile(file) {
+    async function handleFile(file) {
       if (!file.type.startsWith('image/')) {
         showToast('Please select an image file', 'error');
         return;
       }
-      selectedFile = file;
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        previewImg.src = e.target.result;
-        previewContainer.style.display = 'block';
-        zone.style.display = 'none';
-      };
-      reader.readAsDataURL(file);
+      submitBtn.disabled = true;
+      try {
+        selectedPhoto = await shrinkPhoto(file);
+        // Preview the shrunk photo, so the laborer sees exactly what is sent
+        URL.revokeObjectURL(previewImg.src);
+        previewImg.src = URL.createObjectURL(selectedPhoto);
+        previewContainer.hidden = false;
+        zone.hidden = true;
+      } catch {
+        showToast('This photo could not be opened. Please try another one.', 'error');
+      } finally {
+        submitBtn.disabled = false;
+      }
     }
 
     form.addEventListener('submit', async (e) => {
@@ -111,44 +125,35 @@ const Bills = {
       const amount = document.getElementById('billAmount').value;
       const note = document.getElementById('billNote').value;
 
-      if (!selectedFile) {
-        showToast('Please upload a bill photo', 'error');
+      if (!selectedPhoto) {
+        showToast('Add a photo of the bill first', 'error');
         return;
       }
 
       if (!amount || parseFloat(amount) <= 0) {
-        showToast('Please enter a valid amount', 'error');
+        showToast('Enter the amount on the bill', 'error');
         return;
       }
 
       submitBtn.disabled = true;
-      submitBtn.innerHTML = '<div class="spinner"></div> Submitting...';
+      submitBtn.innerHTML = '<div class="spinner"></div> Sending...';
 
       try {
         const formData = new FormData();
-        formData.append('photo', selectedFile);
+        formData.append('photo', selectedPhoto, 'bill.jpg');
         formData.append('amount', amount);
         formData.append('note', note);
 
         const data = await API.post('/api/bills', formData);
         if (data && data.success) {
-          showToast(`Bill ${data.bill.bill_number} submitted successfully!`, 'success');
-          // Reset form
-          selectedFile = null;
-          fileInput.value = '';
-          previewContainer.style.display = 'none';
-          zone.style.display = '';
-          form.reset();
-          // Refresh bills list
-          if (typeof Dashboard !== 'undefined') {
-            Dashboard.navigateTo('bills');
-          }
+          showToast(`Bill ${data.bill.bill_number} sent to your contractor`, 'success');
+          Dashboard.navigateTo('bills');
         }
       } catch (err) {
         showToast(err.message, 'error');
       } finally {
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Submit Bill';
+        submitBtn.textContent = 'Send bill';
       }
     });
   },
@@ -159,9 +164,8 @@ const Bills = {
     if (!bills || bills.length === 0) {
       return `
         <div class="empty-state">
-          <div class="empty-state-icon">📋</div>
-          <div class="empty-state-text">No bills found</div>
-          <div class="empty-state-hint">${role === 'laborer' ? 'Upload your first bill to get started' : 'No bills to review at this time'}</div>
+          <div class="empty-state-text">No bills yet</div>
+          <div class="empty-state-hint">${role === 'laborer' ? 'Tap Upload bill to send your first one' : 'Nothing is waiting for you'}</div>
         </div>
       `;
     }
@@ -173,24 +177,24 @@ const Bills = {
       const actions = [];
 
       if (role === 'contractor' && bill.status === 'pending_contractor') {
-        actions.push(`<button class="btn btn-success btn-sm" onclick="Bills.approveBill(${bill.id})">✓ Approve</button>`);
-        actions.push(`<button class="btn btn-danger btn-sm" onclick="Bills.openRejectModal(${bill.id})">✕ Reject</button>`);
+        actions.push(`<button class="btn btn-success btn-sm" onclick="Bills.approveBill(${bill.id})">Approve</button>`);
+        actions.push(`<button class="btn btn-danger btn-sm" onclick="Bills.openRejectModal(${bill.id})">Reject</button>`);
       }
 
       if (role === 'admin' && bill.status === 'pending_admin') {
-        actions.push(`<button class="btn btn-success btn-sm" onclick="Bills.approveBill(${bill.id})">✓ Approve</button>`);
-        actions.push(`<button class="btn btn-danger btn-sm" onclick="Bills.openRejectModal(${bill.id})">✕ Reject</button>`);
+        actions.push(`<button class="btn btn-success btn-sm" onclick="Bills.approveBill(${bill.id})">Approve</button>`);
+        actions.push(`<button class="btn btn-danger btn-sm" onclick="Bills.openRejectModal(${bill.id})">Reject</button>`);
       }
 
       return `
         <tr>
-          <td><strong>${escapeHtml(bill.bill_number)}</strong></td>
-          ${bill.image_url ? `<td><img class="bill-photo-thumb" src="${bill.image_url}" alt="Bill" onclick="Bills.openLightbox('${bill.image_url}')"></td>` : '<td>—</td>'}
+          <td><div class="cell-stack"><strong>${escapeHtml(bill.bill_number)}</strong><span>${formatDateTime(bill.upload_timestamp)}</span></div></td>
+          <td>${escapeHtml(bill.note || '')}</td>
+          <td>${bill.has_photo ? `<button class="btn btn-outline btn-sm" onclick="Bills.openPhoto(${bill.id})">View photo</button>` : '—'}</td>
           <td>${escapeHtml(bill.laborer_name || '—')}</td>
           ${showContractor ? `<td>${escapeHtml(bill.contractor_name || '—')}</td>` : ''}
           <td><strong>${formatCurrency(bill.amount)}</strong></td>
           <td><span class="status-badge status-${bill.status}">${getStatusLabel(bill.status)}</span></td>
-          <td>${formatDateTime(bill.upload_timestamp)}</td>
           ${showActions ? `<td><div class="action-row">${actions.join('')}</div></td>` : ''}
         </tr>
       `;
@@ -205,13 +209,13 @@ const Bills = {
           <table class="data-table">
             <thead>
               <tr>
-                <th>Bill #</th>
+                <th>Bill</th>
+                <th>For</th>
                 <th>Photo</th>
                 <th>Laborer</th>
                 ${showContractor ? '<th>Contractor</th>' : ''}
                 <th>Amount</th>
                 <th>Status</th>
-                <th>Uploaded</th>
                 ${showActions ? '<th>Actions</th>' : ''}
               </tr>
             </thead>
@@ -280,10 +284,16 @@ const Bills = {
 
   // ─── Lightbox ────────────────────────────────────────────────────────────
 
-  openLightbox(src) {
-    const lb = document.getElementById('lightbox');
-    document.getElementById('lightboxImage').src = src;
-    lb.classList.add('visible');
+  // Photos load only when opened, to keep downloads low
+  async openPhoto(billId) {
+    try {
+      const data = await API.get(`/api/bills/${billId}/photo`);
+      if (!data) return;
+      document.getElementById('lightboxImage').src = data.url;
+      document.getElementById('lightbox').classList.add('visible');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
   },
 
   closeLightbox() {
@@ -303,6 +313,9 @@ const Bills = {
     if (rejectCancel) rejectCancel.addEventListener('click', Bills.closeRejectModal);
     if (rejectConfirm) rejectConfirm.addEventListener('click', Bills.confirmReject);
     if (lightbox) lightbox.addEventListener('click', Bills.closeLightbox);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') Bills.closeLightbox();
+    });
 
     // Rejection reason visual selection
     document.querySelectorAll('.rejection-reason-option').forEach(option => {

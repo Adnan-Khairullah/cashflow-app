@@ -1,72 +1,66 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const { getOne, runSql } = require('../db');
+const { getOne, insert, call } = require('../db');
+const { createSession, clearSession } = require('../session');
+const { asyncRoute, requireSession } = require('../middleware/auth');
+const { isValidPassword, PASSWORD_RULE } = require('../passwords');
 
 const router = express.Router();
 
-router.post('/login', async (req, res) => {
+function logUserAction(userId, action) {
+  return insert('audit_logs', { entity_type: 'user', entity_id: userId, action, performed_by: userId });
+}
+
+router.post('/login', asyncRoute(async (req, res) => {
   const { username, password } = req.body;
-  if (!username || !password) {
+  if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
     return res.status(400).json({ error: 'Username and password required' });
   }
 
-  try {
-    const user = await getOne('users', 'username', username);
-    if (!user) {
-      return res.status(401).json({ error: 'Invalid username or password' });
-    }
-
-    const valid = bcrypt.compareSync(password, user.password_hash);
-    if (!valid) {
-      return res.status(401).json({ error: 'Invalid username or password' });
-    }
-
-    const sessionUser = {
-      id: user.id,
-      user_id: user.user_id,
-      username: user.username,
-      role: user.role,
-      full_name: user.full_name,
-      phone: user.phone,
-    };
-
-    if (user.role === 'contractor') {
-      const contractor = await getOne('contractors', 'user_id', user.user_id);
-      if (contractor) sessionUser.company_name = contractor.company_name;
-    }
-
-    req.session.user = sessionUser;
-
-    await runSql('audit_logs', 'insert', {
-      entity_type: 'user',
-      entity_id: user.user_id,
-      action: 'login',
-      performed_by: user.user_id
-    });
-
-    res.json({ success: true, user: sessionUser });
-  } catch (err) {
-    res.status(500).json({ error: 'Database error' });
+  const user = await getOne('users', 'username', username.trim());
+  if (!user || !user.active || !(await bcrypt.compare(password, user.password_hash))) {
+    return res.status(401).json({ error: 'Invalid username or password' });
   }
-});
 
-router.post('/logout', async (req, res) => {
-  if (req.session.user) {
-    await runSql('audit_logs', 'insert', {
-      entity_type: 'user',
-      entity_id: req.session.user.user_id,
-      action: 'logout',
-      performed_by: req.session.user.user_id
-    });
+  await logUserAction(user.user_id, 'login');
+  createSession(res, user);
+  res.json({ success: true });
+}));
+
+// POST /api/auth/password — Choose your own password; signs out your other devices
+router.post('/password', requireSession, asyncRoute(async (req, res) => {
+  const { current_password, new_password } = req.body;
+  const { user } = req;
+
+  // Someone on a temporary password has just signed in with it, so it isn't asked for again
+  if (!user.must_change_password &&
+      !(typeof current_password === 'string' && await bcrypt.compare(current_password, user.password_hash))) {
+    return res.status(400).json({ error: 'Current password is wrong' });
   }
-  req.session.destroy(() => res.json({ success: true }));
-});
+  if (!isValidPassword(new_password)) {
+    return res.status(400).json({ error: PASSWORD_RULE });
+  }
+  if (await bcrypt.compare(new_password, user.password_hash)) {
+    return res.status(400).json({ error: 'Choose a different password from the one you have now' });
+  }
 
-router.get('/me', async (req, res) => {
-  if (!req.session?.user) return res.status(401).json({ error: 'Not authenticated' });
+  const session_version = await call('change_own_password', {
+    p_user_id: user.user_id,
+    p_password_hash: await bcrypt.hash(new_password, 10),
+  });
+  createSession(res, { ...user, session_version });
+  res.json({ success: true });
+}));
 
-  const balance = await getOne('balances', 'user_id', req.session.user.user_id);
-  res.json({ user: req.session.user, balance: balance?.current_balance || 0 });
-});
+router.post('/logout', requireSession, asyncRoute(async (req, res) => {
+  clearSession(res);
+  await logUserAction(req.user.user_id, 'logout');
+  res.json({ success: true });
+}));
+
+router.get('/me', requireSession, asyncRoute(async (req, res) => {
+  const { current_balance, ...user } = await getOne('user_directory', 'user_id', req.user.user_id);
+  res.json({ user, balance: current_balance, must_change_password: req.user.must_change_password });
+}));
 
 module.exports = router;

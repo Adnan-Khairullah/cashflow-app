@@ -50,7 +50,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // Redirect to dashboard
         window.location.href = '/dashboard';
       } else {
-        showError(data.message || 'Invalid username or password');
+        showError(data.error || 'Invalid username or password');
         passwordInput.value = '';
         passwordInput.focus();
       }
@@ -82,9 +82,11 @@ document.addEventListener('DOMContentLoaded', () => {
       loginBtn.innerHTML = '<div class="spinner"></div> Signing in...';
     } else {
       loginBtn.disabled = false;
-      loginBtn.textContent = 'Sign In';
+      loginBtn.textContent = 'Sign in';
     }
   }
+
+  initPasswordToggles();
 
   // Clear errors on input
   usernameInput.addEventListener('input', hideError);

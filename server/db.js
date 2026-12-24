@@ -1,62 +1,42 @@
 const { createClient } = require('@supabase/supabase-js');
+const config = require('./config');
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.storage_SUPABASE_URL;
-const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.storage_SUPABASE_ANON_KEY;
+// Uses the secret key, so this client must never be exposed to the browser.
+const supabase = createClient(config.supabaseUrl, config.supabaseKey, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
 
-if (!supabaseUrl || !supabaseKey) {
-  console.error('Missing Supabase configuration environment variables!');
+// Database functions raise PT4xx for problems the user can fix (see schema.sql).
+function toHttpError(error) {
+  const match = /^PT(4\d\d)$/.exec(error.code || '');
+  if (match) return Object.assign(new Error(error.message), { status: Number(match[1]) });
+  if (error.code === '23505') return Object.assign(new Error('That already exists'), { status: 409 });
+  return Object.assign(new Error(error.message || 'Database error'), { cause: error });
 }
 
-const supabase = createClient(supabaseUrl, supabaseKey);
-
-async function initDb() {
-  console.log('✓ Supabase client initialized');
-  return supabase;
-}
-
-async function getOne(table, column, value) {
-  const { data, error } = await supabase
-    .from(table)
-    .select('*')
-    .eq(column, value)
-    .maybeSingle();
-
-  if (error) throw error;
-  return data;
-}
-
-async function getAll(table, filters = {}) {
-  let query = supabase.from(table).select('*');
-
-  Object.keys(filters).forEach(key => {
-    query = query.eq(key, filters[key]);
-  });
-
+async function run(query) {
   const { data, error } = await query;
-  if (error) throw error;
+  if (error) throw toHttpError(error);
   return data;
 }
 
-async function runSql(table, action, data, idColumn = 'id', idValue = null) {
-  if (action === 'insert') {
-    const { data: insertedData, error } = await supabase
-      .from(table)
-      .insert(data)
-      .select();
-    if (error) throw error;
-    return { changes: 1, lastInsertRowid: insertedData[0]?.id || 0 };
-  }
-
-  if (action === 'update') {
-    const { error } = await supabase
-      .from(table)
-      .update(data)
-      .eq(idColumn, idValue);
-    if (error) throw error;
-    return { changes: 1 };
-  }
+function getOne(table, column, value) {
+  return run(supabase.from(table).select('*').eq(column, value).maybeSingle());
 }
 
-function saveDb() { }
+function getAll(table, { filters = {}, orderBy, ascending = true, limit = 500 } = {}) {
+  let query = supabase.from(table).select('*');
+  for (const [column, value] of Object.entries(filters)) query = query.eq(column, value);
+  if (orderBy) query = query.order(orderBy, { ascending });
+  return run(query.limit(limit));
+}
 
-module.exports = { initDb, getOne, getAll, runSql, saveDb };
+function insert(table, row) {
+  return run(supabase.from(table).insert(row));
+}
+
+function call(name, params) {
+  return run(supabase.rpc(name, params));
+}
+
+module.exports = { supabase, getOne, getAll, insert, call };
