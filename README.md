@@ -38,6 +38,40 @@ npm run dev
 
 Open http://localhost:3000, sign in, then create a contractor followed by a laborer under **Users > Add user**.
 
+You can't add a laborer until there's a contractor, because every laborer belongs to one.
+
+## Everyday tasks
+
+**Add someone.** The admin opens **Add user**, fills in the details, and sends the person their temporary password. They have to choose their own when they first sign in.
+
+**Someone forgot their password.** Open **Users > Reset Password** and send them the new temporary one.
+
+**The admin forgot theirs.** Run this in the project folder. Capital letters in the username matter.
+
+```powershell
+npm run reset-admin -- yourname
+```
+
+**Someone left.** Open **Users > Deactivate**. Accounts are never deleted, so their bills and history stay.
+
+## Demo and tests
+
+Both run on a throwaway database on your computer and never touch Supabase. They need one extra package, which isn't part of the app:
+
+```powershell
+npm install --no-save @electric-sql/pglite
+```
+
+```powershell
+npm test
+```
+
+```powershell
+node scripts/demo.js
+```
+
+The demo opens at http://127.0.0.1:3180. Its sample logins are at the top of [scripts/demo.js](scripts/demo.js). Your real login won't work there, and the sample ones won't work in the real app.
+
 ## Deploy to Vercel
 
 Add `SUPABASE_URL`, `SUPABASE_SECRET_KEY` and `SESSION_SECRET` under **Project Settings > Environment Variables**, then redeploy. Use a different `SESSION_SECRET` from your local one.
@@ -50,11 +84,15 @@ Add `SUPABASE_URL`, `SUPABASE_SECRET_KEY` and `SESSION_SECRET` under **Project S
 | `server/routes/` | The API |
 | `server/photos.js` | Photo storage; the only file to change if you move photos elsewhere |
 | `supabase/schema.sql` | Tables, access rules, and the functions that move money |
+| `public/js/theme.js` | Light and dark mode |
+| `scripts/` | Create or reset an admin, and run the demo |
 | `test/` | Tests |
 
 Approvals run inside database functions so that the bill, transaction, balance and audit entry change together. Don't replace them with separate updates from the server: a failure halfway would leave the balance wrong.
 
 ## When something goes wrong
+
+**"Invalid username or password" when you're sure it's right:** check the address. `localhost:3000` is the real app and `127.0.0.1:3180` is the demo.
 
 **"Missing settings" on start:** `.env` is missing or incomplete, or `SESSION_SECRET` is shorter than 32 characters.
 

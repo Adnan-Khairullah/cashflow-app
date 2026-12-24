@@ -20,11 +20,11 @@ Assume a laborer has a cheap Android phone, a weak connection, and little patien
 
 ## Release plan
 
-| Stage | What it delivers |
-|---|---|
-| **1. Working core** | Accounts, bill upload, two-step approval, balances, Supabase storage |
-| **2. Safer money handling** | Payouts, bill cancellation, login attempt limits, audit log screen |
-| **3. Easier daily use** | Hindi and Marathi, simpler phone screens, reports with PDF and Excel export, in-app notifications |
+| Stage | What it delivers | Status |
+|---|---|---|
+| **1. Working core** | Accounts, bill upload, two-step approval, balances, Supabase storage, phone screens | Built, being tested. Not online yet. |
+| **2. Safer money handling** | Payouts, bill cancellation, login attempt limits, audit log screen | Not started |
+| **3. Easier daily use** | Hindi and Marathi, reports with PDF and Excel export, in-app notifications | Not started |
 
 Not planned for now: a Flutter app, reading amounts from photos, WhatsApp messages, offline mode, GPS checks, and support for several companies.
 
@@ -39,6 +39,7 @@ Not planned for now: a Flutter app, reading amounts from photos, WhatsApp messag
 - Anyone can change their own password later. Doing so signs out their other devices.
 - Passwords are at least 8 characters and stored only as hashes.
 - People stay signed in for 90 days after their last visit, unless they sign out.
+- An admin who forgets their password resets it with a command on the computer that runs the project.
 - Accounts are deactivated, never deleted. A deactivated user is signed out at once and can be reactivated.
 - A contractor can't be deactivated while they have active laborers or bills waiting for review.
 - Resetting a password signs that user out everywhere.
@@ -95,6 +96,8 @@ The app has to fit in Supabase's free plan: 1 GB of files and a 500 MB database.
 - Say what happened and what to do next. "Photo is too large" beats an error code.
 - Use the camera first and keep typing to a minimum.
 - No decoration that doesn't help someone finish a task.
+- Soft greys and one muted blue. No pure white and no large blocks of strong colour.
+- Light and dark mode. It follows the phone's setting until someone picks one.
 
 ## Ready to launch when
 
