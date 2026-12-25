@@ -14,7 +14,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (typeof API !== 'undefined' && API.get) {
     API.get('/api/auth/me').then(data => {
       if (data && data.user) {
-        window.location.href = '/dashboard';
+        window.location.replace('/dashboard'); // so Back doesn't return to sign-in
       }
     }).catch(() => { });
   }
@@ -28,7 +28,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const password = passwordInput.value;
 
     if (!username || !password) {
-      showError('Please enter both username and password');
+      showError(t('Please enter both username and password'));
       return;
     }
 
@@ -47,15 +47,14 @@ document.addEventListener('DOMContentLoaded', () => {
       const data = await response.json();
 
       if (data && data.success) {
-        // Redirect to dashboard
-        window.location.href = '/dashboard';
+        window.location.replace('/dashboard');
       } else {
-        showError(data.error || 'Invalid username or password');
+        showError(t(data.error || 'Invalid username or password'));
         passwordInput.value = '';
         passwordInput.focus();
       }
     } catch (err) {
-      showError('Could not connect to server. Please try again.');
+      showError(t('No connection. Check your internet and try again.'));
       passwordInput.value = '';
       passwordInput.focus();
     } finally {
@@ -79,10 +78,10 @@ document.addEventListener('DOMContentLoaded', () => {
   function setLoading(loading) {
     if (loading) {
       loginBtn.disabled = true;
-      loginBtn.innerHTML = '<div class="spinner"></div> Signing in...';
+      loginBtn.innerHTML = '<div class="spinner"></div> ' + t('Signing in...');
     } else {
       loginBtn.disabled = false;
-      loginBtn.textContent = 'Sign in';
+      loginBtn.textContent = t('Sign in');
     }
   }
 

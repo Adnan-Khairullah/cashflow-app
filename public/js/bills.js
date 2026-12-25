@@ -38,38 +38,43 @@ async function shrinkPhoto(file) {
 const Bills = {
   // ─── Upload Bill Form (Laborer) ──────────────────────────────────────────
 
+  _again: null,
+
   renderUploadForm() {
+    const again = Bills._again;
+    Bills._again = null;
     return `
+      ${again ? `<p class="notice">${escapeHtml(t('Sending {bill} again. It was rejected: {reason}', { bill: again.bill_number, reason: t(again.rejection_reason) }))}</p>` : ''}
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">Bill photo</h3>
+          <h3 class="card-title">${t('Bill photo')}</h3>
         </div>
         <div class="card-body">
           <form id="uploadBillForm">
             <div class="upload-zone" id="uploadZone">
-              <button type="button" class="btn btn-primary" id="takePhotoBtn">${icon('camera')} Take photo</button>
-              <button type="button" class="btn btn-outline" id="choosePhotoBtn">Choose from gallery</button>
-              <p class="upload-zone-hint">Keep the whole bill in the photo, with the amount easy to read.</p>
+              <button type="button" class="btn btn-primary" id="takePhotoBtn">${icon('camera')} ${t('Take photo')}</button>
+              <button type="button" class="btn btn-outline" id="choosePhotoBtn">${t('Choose from gallery')}</button>
+              <p class="upload-zone-hint">${t('Keep the whole bill in the photo, with the amount easy to read.')}</p>
               <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
               <input type="file" id="galleryInput" accept="image/*" hidden>
             </div>
             <div class="upload-preview" id="uploadPreviewContainer" hidden>
               <img id="uploadPreviewImg" alt="Your bill photo">
-              <button type="button" class="btn btn-outline btn-sm" id="changePhotoBtn">Change photo</button>
+              <button type="button" class="btn btn-outline btn-sm" id="changePhotoBtn">${t('Change photo')}</button>
             </div>
 
             <div class="upload-fields">
               <div class="form-group">
-                <label class="form-label" for="billAmount">Amount (₹)</label>
+                <label class="form-label" for="billAmount">${t('Amount (₹)')}</label>
                 <input type="number" class="form-input" id="billAmount" inputmode="decimal" step="0.01" min="0.01" max="99999999" required>
               </div>
               <div class="form-group">
-                <label class="form-label" for="billNote">What was it for? (optional)</label>
-                <input type="text" class="form-input" id="billNote" maxlength="500">
+                <label class="form-label" for="billNote">${t('What was it for? (optional)')}</label>
+                <input type="text" class="form-input" id="billNote" maxlength="500" value="${escapeHtml(again?.note || '')}">
               </div>
             </div>
 
-            <button type="submit" class="btn btn-primary btn-block" id="submitBillBtn">Send bill</button>
+            <button type="submit" class="btn btn-primary btn-block" id="submitBillBtn">${t('Send bill')}</button>
           </form>
         </div>
       </div>
@@ -84,6 +89,10 @@ const Bills = {
     const submitBtn = document.getElementById('submitBillBtn');
 
     let selectedPhoto = null;
+    // Names this bill to the server, so trying again after a lost connection can't
+    // add it twice. Any change to the form makes it a different bill.
+    let sendId = null;
+    form.addEventListener('input', () => { sendId = null; });
 
     [['takePhotoBtn', 'cameraInput'], ['choosePhotoBtn', 'galleryInput']].forEach(([buttonId, inputId]) => {
       const input = document.getElementById(inputId);
@@ -102,19 +111,20 @@ const Bills = {
 
     async function handleFile(file) {
       if (!file.type.startsWith('image/')) {
-        showToast('Please select an image file', 'error');
+        showToast(t('Please select an image file'), 'error');
         return;
       }
       submitBtn.disabled = true;
       try {
         selectedPhoto = await shrinkPhoto(file);
+        sendId = null;
         // Preview the shrunk photo, so the laborer sees exactly what is sent
         URL.revokeObjectURL(previewImg.src);
         previewImg.src = URL.createObjectURL(selectedPhoto);
         previewContainer.hidden = false;
         zone.hidden = true;
       } catch {
-        showToast('This photo could not be opened. Please try another one.', 'error');
+        showToast(t('This photo could not be opened. Please try another one.'), 'error');
       } finally {
         submitBtn.disabled = false;
       }
@@ -126,34 +136,37 @@ const Bills = {
       const note = document.getElementById('billNote').value;
 
       if (!selectedPhoto) {
-        showToast('Add a photo of the bill first', 'error');
+        showToast(t('Add a photo of the bill first'), 'error');
         return;
       }
 
       if (!amount || parseFloat(amount) <= 0) {
-        showToast('Enter the amount on the bill', 'error');
+        showToast(t('Enter the amount on the bill'), 'error');
         return;
       }
 
       submitBtn.disabled = true;
-      submitBtn.innerHTML = '<div class="spinner"></div> Sending...';
+      submitBtn.innerHTML = '<div class="spinner"></div> ' + t('Sending...');
 
       try {
         const formData = new FormData();
+        // 36 hex characters. crypto.randomUUID is missing on plain http addresses.
+        sendId ||= [...crypto.getRandomValues(new Uint8Array(18))].map(n => n.toString(16).padStart(2, '0')).join('');
+        formData.append('send_id', sendId);
         formData.append('photo', selectedPhoto, 'bill.jpg');
         formData.append('amount', amount);
         formData.append('note', note);
 
         const data = await API.post('/api/bills', formData);
         if (data && data.success) {
-          showToast(`Bill ${data.bill.bill_number} sent to your contractor`, 'success');
+          showToast(t('{bill} sent to your contractor', { bill: data.bill.bill_number }), 'success');
           Dashboard.navigateTo('bills');
         }
       } catch (err) {
         showToast(err.message, 'error');
       } finally {
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Send bill';
+        submitBtn.textContent = t('Send bill');
       }
     });
   },
@@ -164,60 +177,68 @@ const Bills = {
     if (!bills || bills.length === 0) {
       return `
         <div class="empty-state">
-          <div class="empty-state-text">No bills yet</div>
-          <div class="empty-state-hint">${role === 'laborer' ? 'Tap Upload bill to send your first one' : 'Nothing is waiting for you'}</div>
+          <div class="empty-state-text">${t('No bills yet')}</div>
+          <div class="empty-state-hint">${t(role === 'laborer' ? 'Tap Upload bill to send your first one' : 'Nothing is waiting for you')}</div>
         </div>
       `;
     }
 
     Bills._shown = new Map(bills.map(bill => [bill.id, bill]));
-    const showActions = (role === 'contractor' || role === 'admin');
-    const showContractor = (role === 'admin');
+    const showLaborer = role !== 'laborer';
+    const showContractor = role === 'admin';
+    const waitingForMe = { contractor: 'pending_contractor', admin: 'pending_admin' }[role];
 
-    let rows = bills.map(bill => {
-      const actions = [];
-
-      if (role === 'contractor' && bill.status === 'pending_contractor') {
-        actions.push(`<button class="btn btn-success btn-sm" onclick="Bills.approveBill(${bill.id})">Approve</button>`);
-        actions.push(`<button class="btn btn-danger btn-sm" onclick="Bills.openRejectModal(${bill.id})">Reject</button>`);
+    const rowActions = bill => {
+      if (bill.status === waitingForMe) {
+        const approve = role === 'admin' ? `Bills.openApproveModal(${bill.id})` : `Bills.approveBill(${bill.id}, this)`;
+        return `<button class="btn btn-success btn-sm" onclick="${approve}">${t('Approve')}</button>
+          <button class="btn btn-danger btn-sm" onclick="Bills.openRejectModal(${bill.id})">${t('Reject')}</button>`;
       }
-
-      if (role === 'admin' && bill.status === 'pending_admin') {
-        actions.push(`<button class="btn btn-success btn-sm" onclick="Bills.openApproveModal(${bill.id})">Approve</button>`);
-        actions.push(`<button class="btn btn-danger btn-sm" onclick="Bills.openRejectModal(${bill.id})">Reject</button>`);
+      if (role === 'laborer' && bill.status.startsWith('rejected_')) {
+        return `<button class="btn btn-outline btn-sm" onclick="Bills.sendAgain(${bill.id})">${t('Send again')}</button>`;
       }
+      return '';
+    };
+    const showActions = bills.some(rowActions);
 
-      return `
-        <tr>
-          <td><div class="cell-stack"><strong>${escapeHtml(bill.bill_number)}</strong><span>${formatDateTime(bill.upload_timestamp)}</span></div></td>
-          <td>${escapeHtml(bill.note || '')}</td>
-          <td>${bill.has_photo ? `<button class="btn btn-outline btn-sm" onclick="Bills.openPhoto(${bill.id})">View photo</button>` : bill.photo_deleted ? 'Deleted after approval' : '—'}</td>
-          <td>${escapeHtml(bill.laborer_name || '—')}</td>
-          ${showContractor ? `<td>${escapeHtml(bill.contractor_name || '—')}</td>` : ''}
-          <td><strong>${formatCurrency(bill.amount)}</strong></td>
-          <td><span class="status-badge status-${bill.status}">${getStatusLabel(bill.status)}</span></td>
-          ${showActions ? `<td><div class="action-row">${actions.join('')}</div></td>` : ''}
-        </tr>
-      `;
-    }).join('');
+    const photoCell = bill => {
+      if (bill.has_photo) return `<button class="btn btn-outline btn-sm" onclick="Bills.openPhoto(${bill.id})">${t('View photo')}</button>`;
+      return bill.photo_deleted ? `<span class="cell-quiet">${t('Photo deleted')}</span>` : '';
+    };
+
+    const rows = bills.map(bill => `
+      <tr>
+        <td class="bill-number"><div class="cell-stack"><strong>${escapeHtml(bill.bill_number)}</strong><span>${formatDateTime(bill.upload_timestamp)}</span></div></td>
+        <td class="bill-note">${bill.note ? escapeHtml(bill.note) : `<span class="cell-quiet">${t('No description')}</span>`}</td>
+        <td class="bill-photo">${photoCell(bill)}</td>
+        ${showLaborer ? `<td class="bill-laborer">${escapeHtml(bill.laborer_name || '—')}</td>` : ''}
+        ${showContractor ? `<td class="bill-contractor">${escapeHtml(bill.contractor_name || '—')}</td>` : ''}
+        <td class="bill-amount"><strong>${formatCurrency(bill.amount)}</strong></td>
+        <td class="bill-status">
+          <span class="status-badge status-${bill.status}">${getStatusLabel(bill.status)}</span>
+          ${bill.rejection_reason ? `<div class="bill-reason">${escapeHtml(t(bill.rejection_reason))}</div>` : ''}
+        </td>
+        ${showActions ? `<td class="bill-actions"><div class="action-row">${rowActions(bill)}</div></td>` : ''}
+      </tr>
+    `).join('');
 
     return `
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">Bills</h3>
+          <h3 class="card-title">${t('Bills')}</h3>
         </div>
         <div class="card-body-flush" style="overflow-x:auto;">
-          <table class="data-table">
+          <table class="data-table bills-table">
             <thead>
               <tr>
-                <th>Bill</th>
-                <th>For</th>
-                <th>Photo</th>
-                <th>Laborer</th>
-                ${showContractor ? '<th>Contractor</th>' : ''}
-                <th>Amount</th>
-                <th>Status</th>
-                ${showActions ? '<th>Actions</th>' : ''}
+                <th>${t('Bill')}</th>
+                <th>${t('For')}</th>
+                <th>${t('Photo')}</th>
+                ${showLaborer ? `<th>${t('Laborer')}</th>` : ''}
+                ${showContractor ? `<th>${t('Contractor')}</th>` : ''}
+                <th>${t('Amount')}</th>
+                <th>${t('Status')}</th>
+                ${showActions ? `<th>${t('Actions')}</th>` : ''}
               </tr>
             </thead>
             <tbody>${rows}</tbody>
@@ -227,19 +248,25 @@ const Bills = {
     `;
   },
 
+  // A rejected bill stays on record; this starts a new one with the same note
+  sendAgain(billId) {
+    Bills._again = Bills._shown.get(billId);
+    Dashboard.navigateTo('upload');
+  },
+
   // ─── Approve Bill ────────────────────────────────────────────────────────
 
-  async approveBill(billId) {
+  async approveBill(billId, button) {
+    if (button) button.disabled = true;
     try {
       const data = await API.patch(`/api/bills/${billId}/approve`, {});
       if (data && data.success) {
-        showToast('Bill approved successfully', 'success');
-        if (typeof Dashboard !== 'undefined') {
-          Dashboard.refreshCurrentSection();
-        }
+        showToast(t('Bill approved'), 'success');
+        Dashboard.refreshCurrentSection();
       }
     } catch (err) {
       showToast(err.message, 'error');
+      if (button) button.disabled = false;
     }
   },
 
@@ -292,23 +319,25 @@ const Bills = {
   async confirmReject() {
     const selected = document.querySelector('input[name="rejectReason"]:checked');
     if (!selected) {
-      showToast('Please select a rejection reason', 'error');
+      showToast(t('Please select a rejection reason'), 'error');
       return;
     }
 
+    const button = document.getElementById('rejectConfirmBtn');
+    button.disabled = true;
     try {
       const data = await API.patch(`/api/bills/${Bills._rejectBillId}/reject`, {
         reason: selected.value,
       });
       if (data && data.success) {
-        showToast('Bill rejected', 'info');
+        showToast(t('Bill rejected'), 'info');
         Bills.closeRejectModal();
-        if (typeof Dashboard !== 'undefined') {
-          Dashboard.refreshCurrentSection();
-        }
+        Dashboard.refreshCurrentSection();
       }
     } catch (err) {
       showToast(err.message, 'error');
+    } finally {
+      button.disabled = false;
     }
   },
 
@@ -346,9 +375,6 @@ const Bills = {
     document.getElementById('approveCancelBtn').addEventListener('click', Bills.closeApproveModal);
     document.getElementById('approveConfirmBtn').addEventListener('click', Bills.confirmApprove);
     if (lightbox) lightbox.addEventListener('click', Bills.closeLightbox);
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') Bills.closeLightbox();
-    });
 
     // Rejection reason visual selection
     document.querySelectorAll('.rejection-reason-option').forEach(option => {

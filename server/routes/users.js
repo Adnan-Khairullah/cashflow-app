@@ -81,6 +81,22 @@ router.post('/:user_id/reset-password', requireRole('admin'), asyncRoute(async (
   res.json({ success: true });
 }));
 
+// POST /api/users/:user_id/payments — Record money paid to a laborer (admin only)
+router.post('/:user_id/payments', requireRole('admin'), asyncRoute(async (req, res) => {
+  const { amount, expected_balance, note } = req.body;
+  if (!/^\d{1,8}(\.\d{1,2})?$/.test(amount || '') || typeof expected_balance !== 'number') {
+    return res.status(400).json({ error: 'Valid amount is required' });
+  }
+  const balance = await call('record_payment', {
+    p_laborer_id: req.params.user_id,
+    p_amount: Number(amount),
+    p_expected_balance: expected_balance,
+    p_note: String(note || '').slice(0, 500),
+    p_actor: req.user.user_id,
+  });
+  res.json({ success: true, balance });
+}));
+
 // PATCH /api/users/:user_id/active — Turn an account off or on. Users are never
 // deleted, so their bills, transactions and audit history stay complete.
 router.patch('/:user_id/active', requireRole('admin'), asyncRoute(async (req, res) => {

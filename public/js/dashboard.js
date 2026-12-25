@@ -4,32 +4,35 @@
 
 const Dashboard = {
   user: null,
-  currentSection: 'overview',
+  currentSection: null,
 
   // ─── Initialization ──────────────────────────────────────────────────────
 
   async init() {
+    let data;
     try {
-      const data = await API.get('/api/auth/me');
-      if (!data || !data.user) {
-        window.location.href = '/';
-        return;
-      }
-      if (data.must_change_password) {
-        window.location.href = '/password';
-        return;
-      }
-      Dashboard.user = data.user;
-      Dashboard.user.balance = data.balance || 0;
-
-      Dashboard.renderSidebar();
-      Dashboard.renderUserInfo();
-      Dashboard.navigateTo('overview');
-      Dashboard.initMobileMenu();
-      Bills.init();
-    } catch {
-      window.location.href = '/';
+      data = await API.get('/api/auth/me');
+    } catch (err) {
+      // Still signed in, there is just no signal
+      Dashboard.showLoadError(document.getElementById('pageContent'), err, Dashboard.init);
+      return;
     }
+    if (!data || !data.user) {
+      window.location.href = '/';
+      return;
+    }
+    if (data.must_change_password) {
+      window.location.href = '/password';
+      return;
+    }
+    Dashboard.user = data.user;
+
+    Dashboard.renderSidebar();
+    Dashboard.renderUserInfo();
+    Dashboard.navigateTo(Dashboard.sectionFromUrl(), { addToHistory: false });
+    Dashboard.initMobileMenu();
+    Dashboard.initBackButton();
+    Bills.init();
   },
 
   // ─── Sidebar Navigation ──────────────────────────────────────────────────
@@ -42,17 +45,17 @@ const Dashboard = {
     // "tab" is the short name in the phone's bottom bar; items without one are in the menu only
     if (role === 'laborer') {
       items = [
-        { section: 'overview', icon: 'home', label: 'Home', tab: 'Home' },
-        { section: 'upload', icon: 'camera', label: 'Upload bill', tab: 'Upload bill' },
-        { section: 'bills', icon: 'bills', label: 'My bills', tab: 'My bills' },
-        { section: 'transactions', icon: 'money', label: 'Transactions', tab: 'Money' },
+        { section: 'overview', icon: 'home', label: t('Home'), tab: t('Home') },
+        { section: 'upload', icon: 'camera', label: t('Upload bill'), tab: t('Upload bill') },
+        { section: 'bills', icon: 'bills', label: t('My bills'), tab: t('My bills') },
+        { section: 'transactions', icon: 'money', label: t('Transactions'), tab: t('Money') },
       ];
     } else if (role === 'contractor') {
       items = [
-        { section: 'overview', icon: 'home', label: 'Home', tab: 'Home' },
-        { section: 'bills', icon: 'check', label: 'Review bills', tab: 'Review', badge: true },
-        { section: 'laborers', icon: 'people', label: 'My laborers', tab: 'Laborers' },
-        { section: 'transactions', icon: 'money', label: 'Transactions', tab: 'Money' },
+        { section: 'overview', icon: 'home', label: t('Home'), tab: t('Home') },
+        { section: 'bills', icon: 'check', label: t('Review bills'), tab: t('Review'), badge: true },
+        { section: 'laborers', icon: 'people', label: t('My laborers'), tab: t('Laborers') },
+        { section: 'transactions', icon: 'money', label: t('Transactions'), tab: t('Money') },
       ];
     } else if (role === 'admin') {
       items = [
@@ -93,6 +96,34 @@ const Dashboard = {
     Dashboard.updateBadges();
   },
 
+  // The address ends in #section, so Back, Forward and refresh keep your place
+  sectionFromUrl() {
+    const section = window.location.hash.slice(1);
+    const allowed = [...document.querySelectorAll('[data-section]')].some(el => el.dataset.section === section);
+    return allowed ? section : 'overview';
+  },
+
+  initBackButton() {
+    window.addEventListener('popstate', () => {
+      // Back first closes an open photo, dialog or menu, and stays on the page
+      if (Dashboard.closeOpenLayer()) {
+        history.pushState(null, '', `#${Dashboard.currentSection}`);
+        return;
+      }
+      Dashboard.navigateTo(Dashboard.sectionFromUrl(), { addToHistory: false });
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') Dashboard.closeOpenLayer();
+    });
+  },
+
+  closeOpenLayer() {
+    const layer = document.querySelector('.modal-overlay.visible, .lightbox.visible, .sidebar.open');
+    layer?.classList.remove('visible', 'open');
+    document.getElementById('sidebarOverlay').classList.remove('visible');
+    return Boolean(layer);
+  },
+
   async updateBadges() {
     try {
       const data = await API.get('/api/bills/stats/summary');
@@ -117,19 +148,24 @@ const Dashboard = {
     document.getElementById('userAvatar').textContent = initials;
     document.getElementById('userName').textContent = Dashboard.user.full_name;
 
-    const roleLabels = { admin: 'Super Admin', contractor: 'Contractor', laborer: 'Laborer' };
+    const roleLabels = { admin: 'Super Admin', contractor: t('Contractor'), laborer: t('Laborer') };
     document.getElementById('userRole').textContent = roleLabels[Dashboard.user.role] || Dashboard.user.role;
 
     // Logout
     document.getElementById('logoutBtn').addEventListener('click', async () => {
-      await API.post('/api/auth/logout', {});
-      window.location.href = '/';
+      try {
+        await API.post('/api/auth/logout', {});
+        window.location.href = '/';
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
     });
   },
 
   // ─── Navigation ──────────────────────────────────────────────────────────
 
-  async navigateTo(section) {
+  async navigateTo(section, { addToHistory = true } = {}) {
+    if (addToHistory && section !== Dashboard.currentSection) history.pushState(null, '', `#${section}`);
     Dashboard.currentSection = section;
 
     // Update active nav item
@@ -137,31 +173,37 @@ const Dashboard = {
       el.classList.toggle('active', el.dataset.section === section);
     });
 
-    const content = document.getElementById('pageContent');
+    // Each visit gets its own element, so a slow page can't replace a newer one
+    const content = document.createElement('div');
+    document.getElementById('pageContent').replaceChildren(content);
     content.innerHTML = `
       <div class="empty-state" style="padding: var(--space-8);">
         <div class="spinner" style="border-color: var(--color-gray-300); border-top-color: var(--color-primary); width:32px; height:32px; margin: 0 auto var(--space-4);"></div>
-        <div class="empty-state-text" style="font-size: var(--font-size-sm);">Loading...</div>
+        <div class="empty-state-text" style="font-size: var(--font-size-sm);">${t('Loading...')}</div>
       </div>
     `;
 
     try {
       await Dashboard.renderSection(section, content);
       Dashboard.labelTables(content);
-      window.scrollTo(0, 0);
+      if (content.isConnected) window.scrollTo(0, 0);
     } catch (err) {
-      content.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-state-text">Error loading content</div>
-          <div class="empty-state-hint">${escapeHtml(err.message)}</div>
-        </div>
-      `;
+      Dashboard.showLoadError(content, err, () => Dashboard.refreshCurrentSection());
     }
   },
 
-  async renderSection(section, container) {
-    const role = Dashboard.user.role;
+  showLoadError(container, err, retry) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-state-text">${t('This page could not be loaded')}</div>
+        <div class="empty-state-hint">${escapeHtml(err.message)}</div>
+        <button type="button" class="btn btn-primary">${t('Try again')}</button>
+      </div>
+    `;
+    container.querySelector('button').addEventListener('click', retry);
+  },
 
+  async renderSection(section, container) {
     switch (section) {
       case 'overview':
         await Dashboard.renderOverview(container);
@@ -220,128 +262,66 @@ const Dashboard = {
     const stats = await API.get('/api/bills/stats/summary');
     const role = Dashboard.user.role;
 
-    let header = '';
-    let statsHtml = '';
+    const { full_name, company_name, contractor_name, user_id } = Dashboard.user;
+    const welcome = t('Welcome, {name}', { name: full_name.split(' ')[0] });
+    // Each card: colour, label, value
+    const { title, subtitle, cards } = {
+      laborer: () => ({
+        title: welcome,
+        subtitle: t('Your contractor: {name}', { name: contractor_name || t('not set') }),
+        cards: [
+          ['green', t('Owed to you'), formatCurrency(stats.balance)],
+          ['orange', t('Waiting'), stats.pending_bills],
+          ['green', t('Approved'), stats.approved_bills],
+          ['blue', t('Total bills'), stats.total_bills],
+        ],
+      }),
+      contractor: () => ({
+        title: welcome,
+        subtitle: `${company_name || full_name} (${user_id})`,
+        cards: [
+          ['orange', t('To review'), stats.pending_reviews],
+          ['green', t('Approved today'), stats.approved_today],
+          ['red', t('Rejected by you'), stats.rejected_bills],
+          ['blue', t('Active laborers'), stats.active_laborers],
+        ],
+      }),
+      admin: () => ({
+        title: 'Admin Dashboard',
+        subtitle: 'Company-wide cash flow overview',
+        cards: [
+          ['orange', 'Pending Approvals', stats.pending_approvals],
+          ['green', "Today's Expenses", formatCurrency(stats.today_expenses)],
+          ['blue', 'Monthly Expenses', formatCurrency(stats.month_expenses)],
+          ['blue', 'Contractors', stats.active_contractors],
+          ['orange', 'Laborers', stats.active_laborers],
+        ],
+      }),
+    }[role]();
 
-    if (role === 'laborer') {
-      header = `
-        <div class="page-header">
-          <h1 class="page-title">Welcome, ${escapeHtml(Dashboard.user.full_name.split(' ')[0])}</h1>
-          <p class="page-subtitle">Your contractor: ${escapeHtml(Dashboard.user.contractor_name || 'not set')}</p>
-        </div>
-      `;
-      statsHtml = `
-        <div class="stats-grid">
-          <div class="stat-card green">
-            <div class="stat-card-header">
-              <span class="stat-card-label">Current Balance</span>
-            </div>
-            <div class="stat-card-value">${formatCurrency(stats.balance || 0)}</div>
+    const header = `
+      <div class="page-header">
+        <h1 class="page-title">${escapeHtml(title)}</h1>
+        <p class="page-subtitle">${escapeHtml(subtitle)}</p>
+      </div>
+    `;
+    const statsHtml = `
+      <div class="stats-grid">
+        ${cards.map(([colour, label, value]) => `
+          <div class="stat-card ${colour}">
+            <div class="stat-card-header"><span class="stat-card-label">${label}</span></div>
+            <div class="stat-card-value">${value}</div>
           </div>
-          <div class="stat-card orange">
-            <div class="stat-card-header">
-              <span class="stat-card-label">Pending Bills</span>
-            </div>
-            <div class="stat-card-value">${stats.pending_bills || 0}</div>
-          </div>
-          <div class="stat-card green">
-            <div class="stat-card-header">
-              <span class="stat-card-label">Approved Bills</span>
-            </div>
-            <div class="stat-card-value">${stats.approved_bills || 0}</div>
-          </div>
-          <div class="stat-card blue">
-            <div class="stat-card-header">
-              <span class="stat-card-label">Total Bills</span>
-            </div>
-            <div class="stat-card-value">${stats.total_bills || 0}</div>
-          </div>
-        </div>
-      `;
-    } else if (role === 'contractor') {
-      header = `
-        <div class="page-header">
-          <h1 class="page-title">Contractor Dashboard</h1>
-          <p class="page-subtitle">${escapeHtml(Dashboard.user.company_name || Dashboard.user.full_name)} · ${escapeHtml(Dashboard.user.user_id)}</p>
-        </div>
-      `;
-      statsHtml = `
-        <div class="stats-grid">
-          <div class="stat-card orange">
-            <div class="stat-card-header">
-              <span class="stat-card-label">Pending Reviews</span>
-            </div>
-            <div class="stat-card-value">${stats.pending_reviews || 0}</div>
-          </div>
-          <div class="stat-card green">
-            <div class="stat-card-header">
-              <span class="stat-card-label">Approved Today</span>
-            </div>
-            <div class="stat-card-value">${stats.approved_today || 0}</div>
-          </div>
-          <div class="stat-card red">
-            <div class="stat-card-header">
-              <span class="stat-card-label">Rejected Bills</span>
-            </div>
-            <div class="stat-card-value">${stats.rejected_bills || 0}</div>
-          </div>
-          <div class="stat-card blue">
-            <div class="stat-card-header">
-              <span class="stat-card-label">Active Laborers</span>
-            </div>
-            <div class="stat-card-value">${stats.active_laborers || 0}</div>
-          </div>
-        </div>
-      `;
-    } else if (role === 'admin') {
-      header = `
-        <div class="page-header">
-          <h1 class="page-title">Admin Dashboard</h1>
-          <p class="page-subtitle">Company-wide cash flow overview</p>
-        </div>
-      `;
-      statsHtml = `
-        <div class="stats-grid">
-          <div class="stat-card orange">
-            <div class="stat-card-header">
-              <span class="stat-card-label">Pending Approvals</span>
-            </div>
-            <div class="stat-card-value">${stats.pending_approvals || 0}</div>
-          </div>
-          <div class="stat-card green">
-            <div class="stat-card-header">
-              <span class="stat-card-label">Today's Expenses</span>
-            </div>
-            <div class="stat-card-value">${formatCurrency(stats.today_expenses || 0)}</div>
-          </div>
-          <div class="stat-card blue">
-            <div class="stat-card-header">
-              <span class="stat-card-label">Monthly Expenses</span>
-            </div>
-            <div class="stat-card-value">${formatCurrency(stats.month_expenses || 0)}</div>
-          </div>
-          <div class="stat-card blue">
-            <div class="stat-card-header">
-              <span class="stat-card-label">Contractors</span>
-            </div>
-            <div class="stat-card-value">${stats.active_contractors || 0}</div>
-          </div>
-          <div class="stat-card orange">
-            <div class="stat-card-header">
-              <span class="stat-card-label">Laborers</span>
-            </div>
-            <div class="stat-card-value">${stats.active_laborers || 0}</div>
-          </div>
-        </div>
-      `;
-    }
+        `).join('')}
+      </div>
+    `;
 
     // Get recent bills for overview
     const billsData = await API.get('/api/bills');
     const recentBills = (billsData.bills || []).slice(0, 5);
 
     const uploadButton = role === 'laborer'
-      ? `<button class="btn btn-primary btn-block home-action" onclick="Dashboard.navigateTo('upload')">${icon('camera')} Upload a bill</button>`
+      ? `<button class="btn btn-primary btn-block home-action" onclick="Dashboard.navigateTo('upload')">${icon('camera')} ${t('Upload a bill')}</button>`
       : '';
     container.innerHTML = header + uploadButton + statsHtml;
 
@@ -359,8 +339,8 @@ const Dashboard = {
   renderUpload(container) {
     container.innerHTML = `
       <div class="page-header">
-        <h1 class="page-title">Upload Bill</h1>
-        <p class="page-subtitle">Your contractor gets it as soon as you send it</p>
+        <h1 class="page-title">${t('Upload bill')}</h1>
+        <p class="page-subtitle">${t('Your contractor gets it as soon as you send it')}</p>
       </div>
       ${Bills.renderUploadForm()}
     `;
@@ -376,12 +356,12 @@ const Dashboard = {
     let subtitle = '';
 
     if (role === 'laborer') {
-      title = 'My Bills';
-      subtitle = 'All bills you have submitted';
+      title = t('My bills');
+      subtitle = t('All bills you have submitted');
     } else if (role === 'contractor') {
       statusFilter = '?status=pending_contractor';
-      title = 'Pending Reviews';
-      subtitle = 'Bills awaiting your review';
+      title = t('Bills to review');
+      subtitle = t('Sent by your laborers');
     } else if (role === 'admin') {
       statusFilter = '?status=pending_admin';
       title = 'Pending Approvals';
@@ -402,15 +382,48 @@ const Dashboard = {
   // ─── All Bills (Admin) ──────────────────────────────────────────────────
 
   async renderAllBills(container) {
-    const data = await API.get('/api/bills');
+    const { bills } = await API.get('/api/bills');
+    const statuses = ['pending_contractor', 'pending_admin', 'approved', 'rejected_contractor', 'rejected_admin'];
 
+    // shortcut: searches only the 500 bills loaded, move it to the server when old bills need finding
     container.innerHTML = `
       <div class="page-header">
         <h1 class="page-title">All Bills</h1>
         <p class="page-subtitle">The 500 most recent bills across all contractors</p>
       </div>
-      ${Bills.renderBillsList(data.bills || [], 'admin')}
+      <form class="card summary-form" id="billFilter">
+        <div class="form-group">
+          <label class="form-label" for="billSearch">Search</label>
+          <input type="search" class="form-input" id="billSearch" placeholder="Name, bill number or note">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="billStatusFilter">Status</label>
+          <select class="form-input" id="billStatusFilter">
+            <option value="">Any status</option>
+            ${statuses.map(status => `<option value="${status}">${getStatusLabel(status)}</option>`).join('')}
+          </select>
+        </div>
+      </form>
+      <div id="allBillsList" aria-live="polite"></div>
     `;
+
+    const form = container.querySelector('#billFilter');
+    const list = container.querySelector('#allBillsList');
+    const show = () => {
+      const words = form.billSearch.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const status = form.billStatusFilter.value;
+      const found = bills.filter(bill => {
+        const text = [bill.bill_number, bill.laborer_name, bill.contractor_name, bill.note].join(' ').toLowerCase();
+        return (!status || bill.status === status) && words.every(word => text.includes(word));
+      });
+      list.innerHTML = bills.length && !found.length
+        ? '<div class="empty-state"><div class="empty-state-text">No bills match</div><div class="empty-state-hint">Try fewer words or another status</div></div>'
+        : Bills.renderBillsList(found, 'admin');
+      Dashboard.labelTables(list);
+    };
+    form.addEventListener('input', show);
+    form.addEventListener('submit', e => e.preventDefault());
+    show();
   },
 
   // ─── Laborers List ──────────────────────────────────────────────────────
@@ -423,25 +436,27 @@ const Dashboard = {
     if (laborers.length === 0) {
       rows = `
         <div class="empty-state">
-          <div class="empty-state-text">No laborers found</div>
+          <div class="empty-state-text">${t('No laborers yet')}</div>
         </div>
       `;
     } else {
       const showContractor = Dashboard.user.role === 'admin';
+      const showPayments = showContractor && laborers.some(l => l.current_balance > 0);
       rows = `
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">Laborers (${laborers.length})</h3>
+            <h3 class="card-title">${t('Laborers')} (${laborers.length})</h3>
           </div>
           <div class="card-body-flush" style="overflow-x:auto;">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>ID</th>
-                  <th>Name</th>
-                  <th>Username</th>
-                  ${showContractor ? '<th>Contractor</th>' : ''}
-                  <th>Balance</th>
+                  <th>${t('ID')}</th>
+                  <th>${t('Name')}</th>
+                  <th>${t('Username')}</th>
+                  ${showContractor ? `<th>${t('Contractor')}</th>` : ''}
+                  <th>${t('Owed')}</th>
+                  ${showPayments ? '<th>Payment</th>' : ''}
                 </tr>
               </thead>
               <tbody>
@@ -452,6 +467,7 @@ const Dashboard = {
                     <td>${escapeHtml(l.username)}</td>
                     ${showContractor ? `<td>${escapeHtml(l.contractor_name || '—')}</td>` : ''}
                     <td><strong>${formatCurrency(l.current_balance || 0)}</strong></td>
+                    ${showPayments ? `<td>${l.current_balance > 0 ? `<button class="btn btn-outline btn-sm" data-pay="${escapeHtml(l.user_id)}">Record payment</button>` : ''}</td>` : ''}
                   </tr>
                 `).join('')}
               </tbody>
@@ -463,11 +479,51 @@ const Dashboard = {
 
     container.innerHTML = `
       <div class="page-header">
-        <h1 class="page-title">${Dashboard.user.role === 'admin' ? 'All Laborers' : 'My Laborers'}</h1>
-        <p class="page-subtitle">${Dashboard.user.role === 'admin' ? 'All registered laborers' : 'Laborers assigned to you'}</p>
+        <h1 class="page-title">${Dashboard.user.role === 'admin' ? 'All Laborers' : t('My laborers')}</h1>
+        <p class="page-subtitle">${Dashboard.user.role === 'admin' ? 'What each one is owed, and payments' : t('Laborers assigned to you')}</p>
       </div>
       ${rows}
     `;
+    container.querySelectorAll('[data-pay]').forEach(button => {
+      button.addEventListener('click', () => Dashboard.showPaymentModal(laborers.find(l => l.user_id === button.dataset.pay)));
+    });
+  },
+
+  // ─── Record a payment (Admin) ──────────────────────────────────────────
+
+  showPaymentModal(laborer) {
+    const field = id => document.getElementById(id);
+    const close = () => field('paymentModal').classList.remove('visible');
+    const button = field('paymentConfirmBtn');
+
+    field('paymentInfo').textContent = `${laborer.full_name} is owed ${formatCurrency(laborer.current_balance)}`;
+    field('paymentAmount').value = laborer.current_balance;
+    field('paymentAmount').max = laborer.current_balance;
+    field('paymentNote').value = '';
+    field('paymentError').classList.remove('visible');
+    field('paymentModal').classList.add('visible');
+    field('paymentModalClose').onclick = close;
+    field('paymentCancelBtn').onclick = close;
+
+    field('paymentForm').onsubmit = async (e) => {
+      e.preventDefault();
+      button.disabled = true;
+      const amount = field('paymentAmount').value;
+      try {
+        const data = await API.post(`/api/users/${laborer.user_id}/payments`, {
+          amount, note: field('paymentNote').value.trim(), expected_balance: laborer.current_balance,
+        });
+        if (!data) return;
+        close();
+        showToast(`Recorded ${formatCurrency(amount)} paid to ${laborer.full_name}`, 'success');
+        Dashboard.refreshCurrentSection();
+      } catch (err) {
+        field('paymentErrorText').textContent = err.message;
+        field('paymentError').classList.add('visible');
+      } finally {
+        button.disabled = false;
+      }
+    };
   },
 
   // ─── Contractors List (Admin) ────────────────────────────────────────────
@@ -793,7 +849,7 @@ const Dashboard = {
 
   showResetPwdModal(userId, userName, username) {
     document.getElementById('resetPwdUser').textContent = `${userName} (${username}, ${userId})`;
-    document.getElementById('resetPwdInput').value = '';
+    document.getElementById('resetPwdInput').value = Dashboard.makeTemporaryPassword();
     document.getElementById('resetPwdError').style.display = 'none';
     document.getElementById('resetPwdModal').classList.add('visible');
 
@@ -890,37 +946,37 @@ const Dashboard = {
     if (transactions.length === 0) {
       rows = `
         <div class="empty-state">
-          <div class="empty-state-text">No transactions yet</div>
-          <div class="empty-state-hint">Transactions appear when bills are approved</div>
+          <div class="empty-state-text">${t('No transactions yet')}</div>
+          <div class="empty-state-hint">${t('They appear when a bill is approved or paid')}</div>
         </div>
       `;
     } else {
       rows = `
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">Transaction History</h3>
+            <h3 class="card-title">${t('Transactions')}</h3>
           </div>
           <div class="card-body-flush" style="overflow-x:auto;">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Date</th>
-                  <th>Bill #</th>
-                  ${Dashboard.user.role !== 'laborer' ? '<th>User</th>' : ''}
-                  <th>Amount</th>
-                  <th>Type</th>
-                  <th>Description</th>
+                  <th>${t('Date')}</th>
+                  <th>${t('Type')}</th>
+                  <th>${t('Bill')}</th>
+                  ${Dashboard.user.role !== 'laborer' ? `<th>${t('Laborer')}</th>` : ''}
+                  <th>${t('Amount')}</th>
+                  <th>${t('Note')}</th>
                 </tr>
               </thead>
               <tbody>
-                ${transactions.map(t => `
+                ${transactions.map(entry => `
                   <tr>
-                    <td>${formatDateTime(t.created_at)}</td>
-                    <td><strong>${escapeHtml(t.bill_number || '—')}</strong></td>
-                    ${Dashboard.user.role !== 'laborer' ? `<td>${escapeHtml(t.user_name || '—')}</td>` : ''}
-                    <td><strong>${formatCurrency(t.amount)}</strong></td>
-                    <td><span class="status-badge ${t.type === 'credit' ? 'status-approved' : 'status-pending_admin'}">${t.type}</span></td>
-                    <td>${escapeHtml(t.description || '—')}</td>
+                    <td>${formatDateTime(entry.created_at)}</td>
+                    <td><span class="status-badge ${entry.type === 'credit' ? 'status-approved' : 'status-pending_admin'}">${t(entry.type === 'credit' ? 'Paid' : 'Bill approved')}</span></td>
+                    <td><strong>${escapeHtml(entry.bill_number || '')}</strong></td>
+                    ${Dashboard.user.role !== 'laborer' ? `<td>${escapeHtml(entry.user_name || '—')}</td>` : ''}
+                    <td><strong>${entry.type === 'credit' ? '−' : '+'}${formatCurrency(entry.amount)}</strong></td>
+                    <td>${entry.type === 'credit' ? escapeHtml(entry.description || '') : ''}</td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -932,8 +988,8 @@ const Dashboard = {
 
     container.innerHTML = `
       <div class="page-header">
-        <h1 class="page-title">Transactions</h1>
-        <p class="page-subtitle">Payment and credit history</p>
+        <h1 class="page-title">${t('Transactions')}</h1>
+        <p class="page-subtitle">${t('Approved bills and payments')}</p>
       </div>
       ${rows}
     `;

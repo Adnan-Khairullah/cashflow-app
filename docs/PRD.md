@@ -1,6 +1,6 @@
 # CashFlow: product requirements
 
-Last updated: 24 December 2026
+Last updated: 25 December 2026
 
 ## The problem
 
@@ -23,8 +23,8 @@ Assume a laborer has a cheap Android phone, a weak connection, and little patien
 | Stage | What it delivers | Status |
 |---|---|---|
 | **1. Working core** | Accounts, bill upload, two-step approval, balances, Supabase storage, phone screens | Built, being tested. Not online yet. |
-| **2. Safer money handling** | Payouts, bill cancellation, login attempt limits, audit log screen | Not started |
-| **3. Easier daily use** | Hindi and Marathi, in-app notifications | Not started |
+| **2. Safer money handling** | Recording payments and a wrong-password limit are built. Bill cancellation and an audit log screen are not. | Started |
+| **3. Easier daily use** | Hindi and Marathi for laborers and contractors are built. In-app notifications are not. | Started |
 
 Not planned for now: a Flutter app, reading amounts from photos, WhatsApp messages, offline mode, GPS checks, and support for several companies.
 
@@ -43,12 +43,14 @@ Not planned for now: a Flutter app, reading amounts from photos, WhatsApp messag
 - Accounts are deactivated, never deleted. A deactivated user is signed out at once and can be reactivated.
 - A contractor can't be deactivated while they have active laborers or bills waiting for review.
 - Resetting a password signs that user out everywhere.
+- Ten wrong passwords in a row block a username for 15 minutes. A password reset lifts the block. People already signed in aren't affected.
 
 ### Submitting a bill
 
 - A photo and an amount are required. A note is optional.
 - The phone shrinks the photo before upload, and the laborer sees a preview first.
 - The server sets the bill number and time. It never trusts the phone's clock.
+- If the connection drops, sending the same bill again never creates a second one.
 - After submission, the photo, amount and note can't be edited.
 
 ### Approval
@@ -62,8 +64,22 @@ Not planned for now: a Flutter app, reading amounts from photos, WhatsApp messag
 - A rejection needs one of these reasons: Wrong Amount, Blurry Bill, Duplicate Bill, Invalid Expense, Other.
 - Final approval creates one transaction and adds the amount to the laborer's balance. Both happen together or not at all.
 - A bill can be paid only once, even if two people press Approve at the same moment.
-- A rejected bill stays rejected. The laborer submits a new one.
+- The laborer sees the reason for a rejection.
+- A rejected bill stays rejected. **Send again** starts a new one with the same note.
 - The admin's final approval deletes the bill's photo for good, after a confirmation. The amount, note, names and dates stay. Photos of waiting and rejected bills are kept.
+
+### Payments
+
+- Only the admin records payments. The app keeps the record; it doesn't move money.
+- A payment lowers what the laborer is owed. It can't be more than that amount.
+- Recording the same payment twice by accident is refused.
+- The laborer and their contractor both see it under Transactions.
+- A payment can't be changed or removed in the app.
+
+### Languages
+
+- Laborers and contractors can use English, Hindi or Marathi. Admin screens are in English.
+- The app starts in the phone's language when it's one of the three, and remembers a different choice.
 
 ### Dashboards
 
@@ -118,6 +134,6 @@ The app has to fit in Supabase's free plan: 1 GB of files and a 500 MB database.
 
 ## Open questions
 
-1. **How are laborers paid?** Approving a bill raises the balance, but nothing lowers it yet. Stage 2 needs a way to record payouts, and someone has to be responsible for them.
+1. **How is a wrongly recorded payment corrected?** There's no way to do it in the app yet.
 2. **Who can cancel a submitted bill?** The original plan allowed cancellation on request but didn't say who approves it.
 3. **Can a laborer change contractors?** There's no way to move them today.

@@ -171,6 +171,74 @@ test('the expense summary counts approved bills in the right Indian month', asyn
   for (const person of [contractor, laborer]) assert.equal((await get('month=2031-02', person.cookie)).status, 403);
 });
 
+test('sending the same bill again does not add a second one', async () => {
+  const { contractor, laborer } = await addTeam();
+  const send = (id, cookie = laborer.cookie) => {
+    const form = billForm();
+    form.append('send_id', id);
+    return request(cookie, 'POST', '/api/bills', form);
+  };
+  const ids = [crypto.randomUUID(), crypto.randomUUID()];
+  const first = await send(ids[0]);
+  const again = await send(ids[0]);
+  assert.deepEqual([again.status, again.body.bill.bill_number], [200, first.body.bill.bill_number]);
+
+  // Both at the same moment: one bill, and its photo is kept
+  const both = await Promise.all([send(ids[1]), send(ids[1])]);
+  assert.equal(both[0].body.bill.bill_number, both[1].body.bill.bill_number);
+  assert.equal((await request(laborer.cookie, 'GET', '/api/bills')).body.bills.length, 2);
+  assert.ok(supabase.photos.has(`${laborer.id}/${ids[1]}.jpg`));
+
+  // Another laborer using the same id gets their own bill
+  const other = await addUser('laborer', { contractor_id: contractor.id });
+  assert.notEqual((await send(ids[0], other.cookie)).body.bill.bill_number, first.body.bill.bill_number);
+  assert.equal((await send('../LAB0001/x')).status, 400);
+});
+
+test('payments lower the balance, once, and never below zero', async () => {
+  const { contractor, laborer } = await addTeam();
+  await approveFully(await submitBill(laborer, '500'), contractor);
+  const pay = (amount, expected_balance, cookie = admin) => request(cookie, 'POST',
+    `/api/users/${laborer.id}/payments`, { amount, expected_balance, note: 'Cash' });
+
+  for (const person of [contractor, laborer]) assert.equal((await pay('100', 500, person.cookie)).status, 403);
+  for (const bad of ['0', '-5', '500.01', '1.234', 'abc']) assert.equal((await pay(bad, 500)).status, 400, bad);
+
+  // The same payment sent twice at once counts once
+  const both = await Promise.all([pay('200.50', 500), pay('200.50', 500)]);
+  assert.deepEqual(both.map(res => res.status).sort(), [200, 409]);
+  assert.equal((await request(laborer.cookie, 'GET', '/api/auth/me')).body.balance, 299.5);
+  assert.equal((await pay('299.50', 299.5)).body.balance, 0);
+
+  for (const person of [contractor, laborer]) {
+    const { transactions } = (await request(person.cookie, 'GET', '/api/users/transactions')).body;
+    assert.deepEqual(transactions.map(t => [t.type, t.amount]), [['credit', 299.5], ['credit', 200.5], ['debit', 500]]);
+  }
+  assert.equal((await request(admin, 'POST', `/api/users/${contractor.id}/payments`, { amount: '1', expected_balance: 0 })).status, 404);
+});
+
+test('ten wrong passwords block a username until 15 minutes pass or a reset', async () => {
+  const { laborer } = await addTeam();
+  const attempt = (password, username = laborer.username) =>
+    request(null, 'POST', '/api/auth/login', { username, password }).then(res => res.status);
+
+  // Signing in correctly starts the count again, and capitals don't matter
+  for (let i = 0; i < 9; i++) assert.equal(await attempt('wrong'), 401);
+  assert.equal(await attempt(PASSWORD, laborer.username.toUpperCase()), 200);
+
+  const guesses = await Promise.all(Array.from({ length: 13 }, () => attempt('wrong')));
+  assert.equal(guesses.filter(status => status === 401).length, 10);
+  assert.equal(await attempt(PASSWORD), 429);
+  assert.equal((await request(laborer.cookie, 'GET', '/api/auth/me')).status, 200, 'already signed in stays signed in');
+
+  await supabase.db.query("update public.login_attempts set last_attempt = now() - interval '16 minutes'");
+  assert.equal(await attempt(PASSWORD), 200);
+
+  for (let i = 0; i < 11; i++) await attempt('wrong');
+  await request(admin, 'POST', `/api/users/${laborer.id}/reset-password`, { password: TEMPORARY });
+  assert.equal(await attempt(TEMPORARY), 200);
+});
+
 test('rejection needs a valid reason and ends the review', async () => {
   const { contractor, laborer } = await addTeam();
   const bill = await submitBill(laborer);

@@ -1,7 +1,7 @@
 const express = require('express');
 const multer = require('multer');
 const { getOne, getAll, call } = require('../db');
-const { MAX_BYTES, isJpeg, savePhoto, removePhoto, deleteApprovedPhotos, getPhotoLink } = require('../photos');
+const { MAX_BYTES, isJpeg, photoPath, savePhoto, removePhoto, deleteApprovedPhotos, getPhotoLink } = require('../photos');
 const { asyncRoute, requireAuth, requireRole } = require('../middleware/auth');
 
 const router = express.Router();
@@ -37,14 +37,22 @@ router.get('/stats/summary', asyncRoute(async (req, res) => {
 
 // POST /api/bills — Submit a bill
 router.post('/', requireRole('laborer'), upload.single('photo'), asyncRoute(async (req, res) => {
-  const { amount, note } = req.body;
+  const { amount, note, send_id } = req.body;
   if (!/^\d{1,8}(\.\d{1,2})?$/.test(amount || '') || Number(amount) <= 0) {
     return res.status(400).json({ error: 'Valid amount is required' });
   }
   if (!req.file) return res.status(400).json({ error: 'Bill photo is required' });
   if (!isJpeg(req.file.buffer)) return res.status(400).json({ error: 'Photo must be a JPEG image' });
 
-  const path = await savePhoto(req.user.user_id, req.file.buffer);
+  if (send_id !== undefined && !/^[0-9a-f-]{36}$/.test(send_id)) {
+    return res.status(400).json({ error: 'Bill could not be sent. Please try again.' });
+  }
+
+  const path = photoPath(req.user.user_id, send_id);
+  const alreadySent = await getOne('bill_details', 'image_path', path);
+  if (alreadySent) return res.json({ success: true, bill: toClientBill(alreadySent) });
+
+  await savePhoto(path, req.file.buffer);
   try {
     const bill = await call('create_bill', {
       p_laborer_id: req.user.user_id,
@@ -54,6 +62,9 @@ router.post('/', requireRole('laborer'), upload.single('photo'), asyncRoute(asyn
     });
     res.json({ success: true, bill });
   } catch (err) {
+    // The same bill, sent twice at once, may have just been saved with this photo
+    const saved = await getOne('bill_details', 'image_path', path);
+    if (saved) return res.json({ success: true, bill: toClientBill(saved) });
     await removePhoto(path);
     throw err;
   }

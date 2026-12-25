@@ -80,11 +80,19 @@ create table if not exists public.audit_logs (
   "timestamp" timestamptz not null default now()
 );
 
+create table if not exists public.login_attempts (
+  username text primary key,
+  attempts integer not null default 1,
+  last_attempt timestamptz not null default now()
+);
+
 create unique index if not exists users_user_id_key on public.users (user_id);
 create unique index if not exists users_username_key on public.users (username);
 create unique index if not exists contractors_user_id_key on public.contractors (user_id);
 create unique index if not exists laborers_user_id_key on public.laborers (user_id);
 create unique index if not exists bills_bill_number_key on public.bills (bill_number);
+-- One bill per photo, so sending a bill again after a lost connection can't add a second.
+create unique index if not exists bills_image_path_key on public.bills (image_path);
 -- A bill can only ever be paid once.
 create unique index if not exists transactions_bill_id_key on public.transactions (bill_id);
 create index if not exists laborers_contractor_idx on public.laborers (contractor_id);
@@ -131,9 +139,10 @@ left join public.balances b on b.user_id = u.user_id;
 
 create or replace view public.transaction_details with (security_invoker = true) as
 select t.id, t.bill_id, t.user_id, t.amount, t.type, t.description, t.created_at,
-       b.bill_number, b.contractor_id, u.full_name as user_name
+       b.bill_number, coalesce(b.contractor_id, l.contractor_id) as contractor_id, u.full_name as user_name
 from public.transactions t
 left join public.bills b on b.id = t.bill_id
+left join public.laborers l on l.user_id = t.user_id
 left join public.users u on u.user_id = t.user_id;
 
 -- ─── Functions: each call fully succeeds or changes nothing ──────────────────
@@ -197,6 +206,7 @@ begin
   if not found then
     raise sqlstate 'PT404' using message = 'User not found';
   end if;
+  perform public.clear_login_attempts((select username from public.users where user_id = p_user_id));
   insert into public.audit_logs (entity_type, entity_id, action, performed_by)
   values ('user', p_user_id, 'password_reset', p_actor);
 end;
@@ -215,6 +225,7 @@ begin
   if v_version is null then
     raise sqlstate 'PT404' using message = 'User not found';
   end if;
+  perform public.clear_login_attempts((select username from public.users where user_id = p_user_id));
   insert into public.audit_logs (entity_type, entity_id, action, performed_by)
   values ('user', p_user_id, 'password_changed', p_user_id);
   return v_version;
@@ -338,6 +349,68 @@ begin
 end;
 $$;
 
+-- Records money paid to a laborer. p_expected_balance is the balance the admin was
+-- looking at, so sending the same payment twice is refused instead of paid twice.
+create or replace function public.record_payment(
+  p_laborer_id text, p_amount numeric, p_expected_balance numeric, p_note text, p_actor text
+) returns numeric language plpgsql set search_path = '' as $$
+declare
+  v_balance numeric;
+begin
+  if not exists (select 1 from public.users where user_id = p_actor and role = 'admin' and active) then
+    raise sqlstate 'PT403' using message = 'Only the admin can record payments';
+  end if;
+  select b.current_balance into v_balance
+    from public.balances b join public.users u on u.user_id = b.user_id
+   where b.user_id = p_laborer_id and u.role = 'laborer' for update of b;
+  if v_balance is null then
+    raise sqlstate 'PT404' using message = 'Laborer not found';
+  end if;
+  if v_balance <> p_expected_balance then
+    raise sqlstate 'PT409' using message = 'The balance has changed. Close this and check it again.';
+  end if;
+  if p_amount is null or p_amount <= 0 or p_amount > v_balance then
+    raise sqlstate 'PT400' using message = 'Enter an amount up to what is owed';
+  end if;
+
+  update public.balances set current_balance = current_balance - p_amount, updated_at = now()
+   where user_id = p_laborer_id;
+  insert into public.transactions (user_id, amount, type, description)
+  values (p_laborer_id, p_amount, 'credit', coalesce(p_note, ''));
+  insert into public.audit_logs (entity_type, entity_id, action, details, performed_by)
+  values ('user', p_laborer_id, 'payment_recorded', 'Amount: ' || p_amount, p_actor);
+  return v_balance - p_amount;
+end;
+$$;
+
+-- ─── Wrong-password limit: 10 tries per username, then a 15 minute wait ───────
+
+-- Counts a try before the password is checked, so tries made at the same moment
+-- can't slip past. Returns false while the username is blocked.
+create or replace function public.count_login_attempt(p_username text)
+returns boolean language plpgsql set search_path = '' as $$
+declare
+  v_cutoff timestamptz := now() - interval '15 minutes';
+  v_attempts integer;
+begin
+  delete from public.login_attempts where username in (
+    select username from public.login_attempts where last_attempt < v_cutoff for update skip locked);
+
+  insert into public.login_attempts as a (username) values (lower(p_username))
+  on conflict (username) do update set
+    attempts = case when a.last_attempt < v_cutoff then 1 else a.attempts + 1 end,
+    -- Tries while blocked don't make the wait longer
+    last_attempt = case when a.attempts >= 10 and a.last_attempt >= v_cutoff then a.last_attempt else now() end
+  returning attempts into v_attempts;
+  return v_attempts <= 10;
+end;
+$$;
+
+create or replace function public.clear_login_attempts(p_username text)
+returns void language sql set search_path = '' as $$
+  delete from public.login_attempts where username = lower(p_username);
+$$;
+
 -- "Today" and "this month" follow Indian time, not the server's clock.
 create or replace function public.dashboard_stats(p_user_id text)
 returns jsonb language plpgsql stable set search_path = '' as $$
@@ -446,13 +519,15 @@ alter table public.bills enable row level security;
 alter table public.transactions enable row level security;
 alter table public.balances enable row level security;
 alter table public.audit_logs enable row level security;
+alter table public.login_attempts enable row level security;
 
 revoke all on public.users, public.contractors, public.laborers, public.bills,
-  public.transactions, public.balances, public.audit_logs,
+  public.transactions, public.balances, public.audit_logs, public.login_attempts,
   public.bill_details, public.user_directory, public.transaction_details
   from public, anon, authenticated;
 grant select, insert, update on public.users, public.contractors, public.laborers, public.bills,
   public.transactions, public.balances, public.audit_logs to service_role;
+grant select, insert, update, delete on public.login_attempts to service_role;
 grant select on public.bill_details, public.user_directory, public.transaction_details to service_role;
 grant usage, select on all sequences in schema public to service_role;
 
@@ -467,7 +542,10 @@ revoke execute on function
   public.dashboard_stats(text),
   public.photos_to_delete(),
   public.mark_photos_deleted(bigint[], text),
-  public.expense_summary(date, integer)
+  public.expense_summary(date, integer),
+  public.count_login_attempt(text),
+  public.clear_login_attempts(text),
+  public.record_payment(text, numeric, numeric, text, text)
   from public, anon, authenticated;
 grant execute on function
   public.make_code(text, bigint, integer),
@@ -480,7 +558,10 @@ grant execute on function
   public.dashboard_stats(text),
   public.photos_to_delete(),
   public.mark_photos_deleted(bigint[], text),
-  public.expense_summary(date, integer)
+  public.expense_summary(date, integer),
+  public.count_login_attempt(text),
+  public.clear_login_attempts(text),
+  public.record_payment(text, numeric, numeric, text, text)
   to service_role;
 
 -- ─── Private photo storage: small JPEGs only (1 MB each at most) ─────────────

@@ -5,6 +5,8 @@
 const API = {
   async request(url, options = {}) {
     const config = {
+      // Weak signal: give up after a minute instead of waiting forever
+      signal: AbortSignal.timeout?.(60000),
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
       ...options,
@@ -15,31 +17,26 @@ const API = {
       delete config.headers['Content-Type'];
     }
 
-    try {
-      const response = await fetch(url, config).catch(() => {
-        throw new Error('No connection. Check your internet and try again.');
-      });
+    const response = await fetch(url, config).catch(() => {
+      throw new Error(t('No connection. Check your internet and try again.'));
+    });
 
-      if (response.status === 401) {
-        // Not authenticated — redirect to login (unless already on login page or checking auth)
-        const isAuthCheck = url.includes('/api/auth/me');
-        const isLoginPage = window.location.pathname === '/' || window.location.pathname === '/index.html';
-        if (!isAuthCheck && !isLoginPage) {
-          window.location.href = '/';
-        }
-        return null;
+    if (response.status === 401) {
+      // Not authenticated — redirect to login (unless already on login page or checking auth)
+      const isAuthCheck = url.includes('/api/auth/me');
+      const isLoginPage = window.location.pathname === '/' || window.location.pathname === '/index.html';
+      if (!isAuthCheck && !isLoginPage) {
+        window.location.href = '/';
       }
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Something went wrong');
-      }
-
-      return data;
-    } catch (err) {
-      throw err;
+      return null;
     }
+
+    // The host's own error pages are not JSON
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) {
+      throw new Error(t(data?.error || 'Something went wrong. Please try again.'));
+    }
+    return data;
   },
 
   get(url) {
@@ -61,10 +58,6 @@ const API = {
       method: 'PATCH',
       body: JSON.stringify(body),
     });
-  },
-
-  delete(url) {
-    return this.request(url, { method: 'DELETE' });
   },
 };
 
@@ -100,7 +93,7 @@ function initPasswordToggles() {
     button.addEventListener('click', () => {
       const show = input.type === 'password';
       input.type = show ? 'text' : 'password';
-      button.textContent = show ? 'Hide' : 'Show';
+      button.textContent = t(show ? 'Hide' : 'Show');
     });
   });
 }
@@ -126,7 +119,7 @@ function icon(name, className = '') {
 function escapeHtml(text) {
   const div = document.createElement('div');
   div.textContent = text;
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, '&quot;'); // also safe inside attributes
 }
 
 // ─── Status label mapping ────────────────────────────────────────────────────
@@ -141,7 +134,7 @@ function getStatusLabel(status) {
     rejected_admin: 'Rejected by company head',
     cancelled: 'Cancelled',
   };
-  return map[status] || status;
+  return t(map[status] || status);
 }
 
 function formatCurrency(amount) {
@@ -152,12 +145,12 @@ function formatCurrency(amount) {
 function formatDate(dateStr) {
   if (!dateStr) return '—';
   const d = new Date(dateStr);
-  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  return d.toLocaleDateString(LOCALE, { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
 function formatDateTime(dateStr) {
   if (!dateStr) return '—';
   const d = new Date(dateStr);
-  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ' ' +
-         d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleDateString(LOCALE, { day: '2-digit', month: 'short' }) + ' ' +
+         d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
 }

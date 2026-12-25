@@ -17,11 +17,18 @@ router.post('/login', asyncRoute(async (req, res) => {
     return res.status(400).json({ error: 'Username and password required' });
   }
 
-  const user = await getOne('users', 'username', username.trim());
+  const name = username.trim().slice(0, 100);
+  if (!await call('count_login_attempt', { p_username: name })) {
+    return res.status(429).json({ error: 'Too many wrong passwords. Wait 15 minutes, or ask your admin to reset your password.' });
+  }
+
+  // Phones like to capitalise the first letter; usernames from "Add user" are in small letters
+  const user = await getOne('users', 'username', name) || await getOne('users', 'username', name.toLowerCase());
   if (!user || !user.active || !(await bcrypt.compare(password, user.password_hash))) {
     return res.status(401).json({ error: 'Invalid username or password' });
   }
 
+  await call('clear_login_attempts', { p_username: name });
   await logUserAction(user.user_id, 'login');
   createSession(res, user);
   res.json({ success: true });

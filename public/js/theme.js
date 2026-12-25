@@ -14,7 +14,7 @@
     document.documentElement.dataset.theme = theme;
     document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#1f242b' : '#eff1f3';
     document.querySelectorAll('[data-theme-switch]').forEach(button => {
-      button.textContent = theme === 'dark' ? 'Light mode' : 'Dark mode';
+      button.textContent = t(theme === 'dark' ? 'Light mode' : 'Dark mode');
     });
   }
 

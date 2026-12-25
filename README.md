@@ -52,6 +52,8 @@ You can't add a laborer until there's a contractor, because every laborer belong
 npm run reset-admin -- yourname
 ```
 
+**Pay a laborer.** Pay them first, then open **Laborers > Record payment**. The app only keeps the record, and a payment can't be changed afterwards.
+
 **See what was spent.** Open **Expense summary**, choose one or three months, then print it or download it for Excel.
 
 **Final approval deletes the photo.** This frees storage and can't be undone. The rest of the bill is kept. If you need a photo for your accounts, save it before you approve.
@@ -88,6 +90,7 @@ Add `SUPABASE_URL`, `SUPABASE_SECRET_KEY` and `SESSION_SECRET` under **Project S
 | `server/routes/` | The API |
 | `server/photos.js` | Photo storage; the only file to change if you move photos elsewhere |
 | `supabase/schema.sql` | Tables, access rules, and the functions that move money |
+| `public/js/i18n.js` | Hindi and Marathi. Add new worker-facing text here, or a test fails. |
 | `public/js/theme.js` | Light and dark mode |
 | `scripts/` | Create or reset an admin, and run the demo |
 | `test/` | Tests |
@@ -98,8 +101,10 @@ Approvals run inside database functions so that the bill, transaction, balance a
 
 **"Invalid username or password" when you're sure it's right:** check the address. `localhost:3000` is the real app and `127.0.0.1:3180` is the demo.
 
+**"Too many wrong passwords":** wait 15 minutes, or have the admin reset the password. For the admin's own login, use `npm run reset-admin`.
+
 **"Missing settings" on start:** `.env` is missing or incomplete, or `SESSION_SECRET` is shorter than 32 characters.
 
-**"Could not find the function" or "permission denied":** `schema.sql` hasn't been run in this project, or `.env` has the public key instead of the secret one.
+**"Could not find the function" or "permission denied":** `schema.sql` hasn't been run in this project since the last update, or `.env` has the public key instead of the secret one.
 
 **Everything fails after a quiet week:** Supabase pauses unused free projects. Open the project in the Supabase dashboard and restore it.

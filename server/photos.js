@@ -12,11 +12,15 @@ function isJpeg(buffer) {
   return buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
 }
 
-async function savePhoto(laborerId, buffer) {
-  const path = `${laborerId}/${crypto.randomUUID()}.jpg`;
-  const { error } = await supabase.storage.from(BUCKET).upload(path, buffer, { contentType: 'image/jpeg' });
+// sendId stays the same when the phone sends the same bill again
+function photoPath(laborerId, sendId = crypto.randomUUID()) {
+  return `${laborerId}/${sendId}.jpg`;
+}
+
+async function savePhoto(path, buffer) {
+  // upsert: an earlier try may have saved the photo but not the bill
+  const { error } = await supabase.storage.from(BUCKET).upload(path, buffer, { contentType: 'image/jpeg', upsert: true });
   if (error) throw error;
-  return path;
 }
 
 async function removePhoto(path) {
@@ -46,4 +50,4 @@ async function getPhotoLink(path) {
   return data.signedUrl;
 }
 
-module.exports = { MAX_BYTES, isJpeg, savePhoto, removePhoto, deleteApprovedPhotos, getPhotoLink };
+module.exports = { MAX_BYTES, isJpeg, photoPath, savePhoto, removePhoto, deleteApprovedPhotos, getPhotoLink };
