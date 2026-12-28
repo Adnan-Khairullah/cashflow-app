@@ -186,7 +186,11 @@ test('sending the same bill again does not add a second one', async () => {
   // Both at the same moment: one bill, and its photo is kept
   const both = await Promise.all([send(ids[1]), send(ids[1])]);
   assert.equal(both[0].body.bill.bill_number, both[1].body.bill.bill_number);
-  assert.equal((await request(laborer.cookie, 'GET', '/api/bills')).body.bills.length, 2);
+  const list = async query => (await request(laborer.cookie, 'GET', `/api/bills${query}`)).body.bills.map(bill => bill.bill_number);
+  const newestFirst = [both[0], first].map(res => res.body.bill.bill_number);
+  assert.deepEqual(await list(''), newestFirst);
+  assert.deepEqual(await list('?limit=1'), newestFirst.slice(0, 1));
+  assert.deepEqual(await list('?limit=-1'), newestFirst, 'a bad limit is ignored');
   assert.ok(supabase.photos.has(`${laborer.id}/${ids[1]}.jpg`));
 
   // Another laborer using the same id gets their own bill

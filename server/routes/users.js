@@ -57,8 +57,9 @@ router.get('/transactions', asyncRoute(async (req, res) => {
     contractor: { contractor_id: req.user.user_id },
     admin: {},
   }[req.user.role];
-  const transactions = await getAll('transaction_details', { filters, orderBy: 'id', ascending: false, limit: 200 });
-  res.json({ transactions });
+  const limit = 200;
+  const transactions = await getAll('transaction_details', { filters, orderBy: 'id', ascending: false, limit });
+  res.json({ transactions, limit });
 }));
 
 // GET /api/users/all — List all contractors and laborers (admin only)

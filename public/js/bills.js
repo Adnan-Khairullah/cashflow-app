@@ -213,7 +213,7 @@ const Bills = {
     };
 
     const rows = bills.map(bill => `
-      <tr>
+      <tr data-bill="${bill.id}">
         <td class="bill-number"><div class="cell-stack"><strong>${escapeHtml(bill.bill_number)}</strong><span>${formatDateTime(bill.upload_timestamp)}</span></div></td>
         <td class="bill-note">${bill.note ? escapeHtml(bill.note) : `<span class="cell-quiet">${t('No description')}</span>`}</td>
         <td class="bill-photo">${photoCell(bill)}</td>
@@ -268,7 +268,7 @@ const Bills = {
       const data = await API.patch(`/api/bills/${billId}/approve`, {});
       if (data && data.success) {
         showToast(t('Bill approved'), 'success');
-        Dashboard.refreshCurrentSection();
+        Bills.removeReviewed(billId);
       }
     } catch (err) {
       showToast(err.message, 'error');
@@ -331,14 +331,15 @@ const Bills = {
 
     const button = document.getElementById('rejectConfirmBtn');
     button.disabled = true;
+    const billId = Bills._rejectBillId; // closing the dialog clears it
     try {
-      const data = await API.patch(`/api/bills/${Bills._rejectBillId}/reject`, {
+      const data = await API.patch(`/api/bills/${billId}/reject`, {
         reason: selected.value,
       });
       if (data && data.success) {
         showToast(t('Bill rejected'), 'info');
         Bills.closeRejectModal();
-        Dashboard.refreshCurrentSection();
+        Bills.removeReviewed(billId);
       }
     } catch (err) {
       showToast(err.message, 'error');
@@ -347,16 +348,74 @@ const Bills = {
     }
   },
 
+  // The reviewed bill slides away and the ones below move up, so the list keeps its place
+  async removeReviewed(billId) {
+    const row = document.querySelector(`#pageContent > :not([hidden]) tr[data-bill="${billId}"]`);
+    if (!row || Dashboard.currentSection !== 'bills') {
+      Dashboard.refreshCurrentSection();
+      return;
+    }
+    row.inert = true;
+    Dashboard.updateBadges();
+
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const easing = 'cubic-bezier(0.23, 1, 0.32, 1)'; // same as --ease-out
+    await row.animate(
+      { opacity: 0, ...(still ? {} : { transform: 'translateX(-40px)' }) },
+      { duration: 180, easing, fill: 'forwards' },
+    ).finished;
+    if (!row.isConnected) return;
+
+    const others = [...row.parentElement.rows].filter(other => other !== row);
+    if (!others.length) {
+      Dashboard.refreshCurrentSection(); // newer bills, or the empty message
+      return;
+    }
+    const tops = others.map(other => other.getBoundingClientRect().top);
+    row.remove();
+    if (still) return;
+    others.forEach((other, i) => {
+      const top = other.getBoundingClientRect().top;
+      if (top > innerHeight || top === tops[i]) return;
+      // "add" lets a second review join a move that is still running
+      other.animate({ transform: [`translateY(${tops[i] - top}px)`, 'none'] }, { duration: 200, easing, composite: 'add' });
+    });
+  },
+
   // ─── Lightbox ────────────────────────────────────────────────────────────
 
   // Photos load only when opened, to keep downloads low
   async openPhoto(billId) {
+    const bill = Bills._shown.get(billId);
+    const lightbox = document.getElementById('lightbox');
+    const image = document.getElementById('lightboxImage');
+    const status = document.getElementById('lightboxStatus');
+
+    // Money is approved from this photo, so the last one goes away before this one loads
+    image.hidden = true;
+    image.removeAttribute('src');
+    status.textContent = t('Loading...');
+    document.getElementById('lightboxInfo').textContent = `${bill.bill_number}: ${formatCurrency(bill.amount)}`;
+    lightbox.classList.add('visible');
+
+    // An answer that comes after closing, or after opening another photo, is ignored
+    const request = Bills._photoRequest = {};
+    const isCurrent = () => Bills._photoRequest === request && lightbox.classList.contains('visible');
     try {
       const data = await API.get(`/api/bills/${billId}/photo`);
-      if (!data) return;
-      document.getElementById('lightboxImage').src = data.url;
-      document.getElementById('lightbox').classList.add('visible');
+      if (!data || !isCurrent()) return;
+      image.onload = () => {
+        if (!isCurrent()) return;
+        status.textContent = '';
+        image.hidden = false;
+      };
+      image.onerror = () => {
+        if (isCurrent()) status.textContent = t('The photo could not be loaded. Close it and try again.');
+      };
+      image.src = data.url;
     } catch (err) {
+      if (!isCurrent()) return;
+      Bills.closeLightbox();
       showToast(err.message, 'error');
     }
   },

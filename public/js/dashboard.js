@@ -95,8 +95,8 @@ const Dashboard = {
       });
     });
 
-    // Load badge counts
-    Dashboard.updateBadges();
+    // Load badge counts; the home page brings its own
+    if (Dashboard.sectionFromUrl() !== 'overview') Dashboard.updateBadges();
   },
 
   // The address ends in #section, so Back, Forward and refresh keep your place
@@ -127,9 +127,9 @@ const Dashboard = {
     return Boolean(layer);
   },
 
-  async updateBadges() {
+  async updateBadges(stats) {
     try {
-      const data = await API.get('/api/bills/stats/summary');
+      const data = stats || await API.get('/api/bills/stats/summary');
       if (!data) return;
 
       const waiting = data.pending_reviews || data.pending_approvals || 0;
@@ -167,7 +167,7 @@ const Dashboard = {
 
   // ─── Navigation ──────────────────────────────────────────────────────────
 
-  async navigateTo(section, { addToHistory = true } = {}) {
+  async navigateTo(section, { addToHistory = true, quiet = false } = {}) {
     if (addToHistory && section !== Dashboard.currentSection) history.pushState(null, '', `#${section}`);
     Dashboard.currentSection = section;
 
@@ -178,29 +178,52 @@ const Dashboard = {
     Dashboard.moveTabGlider(true);
 
     // Each visit gets its own element, so a slow page can't replace a newer one
+    const page = document.getElementById('pageContent');
     const content = document.createElement('div');
-    const skeleton = Dashboard.renderSkeleton(section);
-    document.getElementById('pageContent').replaceChildren(content, ...(skeleton ? [skeleton] : []));
-    content.hidden = Boolean(skeleton);
-    if (!skeleton) content.innerHTML = `
-      <div class="empty-state" style="padding: var(--space-8);">
-        <div class="spinner" style="border-color: var(--color-gray-300); border-top-color: var(--color-primary); width:32px; height:32px; margin: 0 auto var(--space-4);"></div>
-        <div class="empty-state-text" style="font-size: var(--font-size-sm);">${t('Loading...')}</div>
-      </div>
-    `;
+    content.hidden = true;
+
+    // What shows until it is ready: on a quiet refresh, the page already there
+    let placeholder = quiet ? page.querySelector(':scope > :not([hidden]):not(.fade-out)') : null;
+    if (placeholder) {
+      // It stays where it is, so it doesn't fade in again. The new page goes first
+      // so that id lookups find it.
+      [...page.children].forEach(child => { if (child !== placeholder) child.remove(); });
+      placeholder.inert = true; // nothing in the old page can be pressed twice
+      page.prepend(content);
+    } else {
+      placeholder = Dashboard.renderSkeleton(section);
+      if (!placeholder) {
+        placeholder = document.createElement('div');
+        placeholder.dataset.spinner = '';
+        placeholder.innerHTML = `
+          <div class="empty-state" style="padding: var(--space-8);">
+            <div class="spinner" style="border-color: var(--color-gray-300); border-top-color: var(--color-primary); width:32px; height:32px; margin: 0 auto var(--space-4);"></div>
+            <div class="empty-state-text" style="font-size: var(--font-size-sm);">${t('Loading...')}</div>
+          </div>
+        `;
+      }
+      page.replaceChildren(content, placeholder);
+    }
 
     try {
       await Dashboard.renderSection(section, content);
       Dashboard.labelTables(content);
-      if (content.isConnected) window.scrollTo(0, 0);
     } catch (err) {
-      Dashboard.showLoadError(content, err, () => Dashboard.refreshCurrentSection());
+      Dashboard.showLoadError(content, err, () => Dashboard.refreshCurrentSection({ quiet: false }));
     }
-    if (skeleton) {
-      content.hidden = false; // starts its fade in
-      skeleton.addEventListener('animationend', () => skeleton.remove(), { once: true });
-      skeleton.classList.add('fade-out');
+    if (!content.isConnected) return;
+    content.hidden = false; // starts its fade in
+    if (!quiet) window.scrollTo(0, 0);
+
+    // A spinner isn't worth fading, and instant pages never show it
+    if ('spinner' in placeholder.dataset) {
+      placeholder.remove();
+      return;
     }
+    placeholder.addEventListener('animationend', e => {
+      if (e.target === placeholder) placeholder.remove(); // not one bubbling up from inside
+    });
+    placeholder.classList.add('fade-out');
   },
 
   // Puts the pill behind the current tab's icon. Pages that are only in the menu have no tab.
@@ -321,15 +344,20 @@ const Dashboard = {
     });
   },
 
-  refreshCurrentSection() {
-    Dashboard.updateBadges();
-    Dashboard.navigateTo(Dashboard.currentSection);
+  // The page stays visible until the new one is ready
+  refreshCurrentSection({ quiet = true } = {}) {
+    if (Dashboard.currentSection !== 'overview') Dashboard.updateBadges();
+    Dashboard.navigateTo(Dashboard.currentSection, { quiet });
   },
 
   // ─── Overview / Dashboard ────────────────────────────────────────────────
 
   async renderOverview(container) {
-    const stats = await API.get('/api/bills/stats/summary');
+    const [stats, billsData] = await Promise.all([
+      API.get('/api/bills/stats/summary'),
+      API.get('/api/bills?limit=5'),
+    ]);
+    Dashboard.updateBadges(stats);
     const role = Dashboard.user.role;
 
     const { full_name, company_name, contractor_name, user_id } = Dashboard.user;
@@ -386,9 +414,7 @@ const Dashboard = {
       </div>
     `;
 
-    // Get recent bills for overview
-    const billsData = await API.get('/api/bills');
-    const recentBills = (billsData.bills || []).slice(0, 5);
+    const recentBills = billsData.bills || [];
 
     const uploadButton = role === 'laborer'
       ? `<button class="btn btn-primary btn-block home-action" onclick="Dashboard.navigateTo('upload')">${icon('camera')} ${t('Upload a bill')}</button>`
@@ -455,6 +481,9 @@ const Dashboard = {
     const { bills } = await API.get('/api/bills');
     const statuses = ['pending_contractor', 'pending_admin', 'approved', 'rejected_contractor', 'rejected_admin'];
 
+    // On a refresh the old page is still there, so keep what was searched for
+    const before = document.getElementById('billFilter');
+
     // shortcut: searches only the 500 bills loaded, move it to the server when old bills need finding
     container.innerHTML = `
       <div class="page-header">
@@ -493,6 +522,10 @@ const Dashboard = {
     };
     form.addEventListener('input', show);
     form.addEventListener('submit', e => e.preventDefault());
+    if (before) {
+      form.billSearch.value = before.billSearch.value;
+      form.billStatusFilter.value = before.billStatusFilter.value;
+    }
     show();
   },
 
@@ -1011,6 +1044,7 @@ const Dashboard = {
   async renderTransactions(container) {
     const data = await API.get('/api/users/transactions');
     const transactions = data.transactions || [];
+    const isCutOff = transactions.length >= data.limit;
 
     let rows = '';
     if (transactions.length === 0) {
@@ -1060,6 +1094,7 @@ const Dashboard = {
       <div class="page-header">
         <h1 class="page-title">${t('Transactions')}</h1>
         <p class="page-subtitle">${t('Approved bills and payments')}</p>
+        ${isCutOff ? `<p class="page-subtitle">${t('Only the latest {count} are shown', { count: data.limit })}</p>` : ''}
       </div>
       ${rows}
     `;

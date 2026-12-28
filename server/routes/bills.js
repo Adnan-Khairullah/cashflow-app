@@ -74,7 +74,11 @@ router.post('/', requireRole('laborer'), upload.single('photo'), asyncRoute(asyn
 router.get('/', asyncRoute(async (req, res) => {
   const filters = visibleTo(req.user);
   if (typeof req.query.status === 'string') filters.status = req.query.status;
-  const bills = await getAll('bill_details', { filters, orderBy: 'id', ascending: false });
+  const limit = Number(req.query.limit);
+  const bills = await getAll('bill_details', {
+    filters, orderBy: 'id', ascending: false,
+    limit: Number.isInteger(limit) && limit > 0 && limit < 500 ? limit : undefined,
+  });
   res.json({ bills: bills.map(toClientBill) });
 }));
 

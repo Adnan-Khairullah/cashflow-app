@@ -1,1 +1,0 @@
-git remote add origin https://github.com/Adnan-Khairullah/cashflow-management.git

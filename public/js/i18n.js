@@ -71,6 +71,7 @@ const TRANSLATIONS = {
   // Sending a bill
   'Your contractor gets it as soon as you send it': ['भेजते ही आपके ठेकेदार को मिल जाएगा', 'पाठवताच तुमच्या ठेकेदाराला मिळेल'],
   'Sending {bill} again. It was rejected: {reason}': ['{bill} फिर से भेज रहे हैं। यह नामंज़ूर हुआ था: {reason}', '{bill} पुन्हा पाठवत आहात. ते नामंजूर झाले होते: {reason}'],
+  'The photo could not be loaded. Close it and try again.': ['फ़ोटो नहीं खुल सकी। इसे बंद करके फिर से कोशिश करें।', 'फोटो उघडता आला नाही. तो बंद करून पुन्हा प्रयत्न करा.'],
   'Bill photo': ['बिल की फ़ोटो', 'बिलाचा फोटो'],
   'Take photo': ['फ़ोटो लें', 'फोटो काढा'],
   'Choose from gallery': ['गैलरी से चुनें', 'गॅलरीतून निवडा'],
@@ -139,6 +140,7 @@ const TRANSLATIONS = {
   'Name': ['नाम', 'नाव'],
   'Owed': ['बाकी पैसे', 'देणे बाकी'],
   'Approved bills and payments': ['मंज़ूर बिल और भुगतान', 'मंजूर बिले आणि दिलेले पैसे'],
+  'Only the latest {count} are shown': ['सिर्फ़ सबसे नए {count} दिख रहे हैं', 'फक्त सर्वात नवीन {count} दिसत आहेत'],
   'No transactions yet': ['अभी कोई लेन-देन नहीं', 'अजून व्यवहार नाहीत'],
   'They appear when a bill is approved or paid': ['बिल मंज़ूर होने या पैसे मिलने पर यहाँ दिखेंगे', 'बिल मंजूर झाल्यावर किंवा पैसे मिळाल्यावर इथे दिसतील'],
   'Date': ['तारीख', 'तारीख'],
