@@ -150,7 +150,10 @@ test('the expense summary counts approved bills in the right Indian month', asyn
     const bill = await submitBill(laborer, amount);
     if (!approvedAt) continue;
     await approveFully(bill, contractor);
-    await supabase.db.query('update public.bills set admin_review_timestamp = $1 where id = $2', [approvedAt, bill.id]);
+    await supabase.db.transaction(async tx => {
+      await tx.exec('set local session_replication_role = replica'); // skips the bill lock, to back-date
+      await tx.query('update public.bills set admin_review_timestamp = $1 where id = $2', [approvedAt, bill.id]);
+    });
   }
   const get = (query, cookie = admin) => request(cookie, 'GET', `/api/reports/expenses?${query}`);
 
@@ -371,6 +374,45 @@ test('a changed cookie is refused and password hashes never leave the server', a
   assert.equal((await request(`${payload}x.${signature}`, 'GET', '/api/auth/me')).status, 401);
   for (const path of ['/api/auth/me', '/api/users/all']) {
     assert.ok(!JSON.stringify((await request(admin, 'GET', path)).body).includes('password_hash'));
+  }
+});
+
+test('signing out cancels the login cookie, on every device', async () => {
+  const user = await addUser('contractor');
+  const other = await login(user.username);
+  assert.equal((await request(user.cookie, 'POST', '/api/auth/logout', {})).status, 200);
+  for (const cookie of [user.cookie, other]) assert.equal((await request(cookie, 'GET', '/api/auth/me')).status, 401);
+  const again = await login(user.username);
+  assert.equal((await request(again, 'GET', '/api/auth/me')).status, 200);
+  const logs = await supabase.runAs('service_role',
+    "select action as result from public.audit_logs where entity_id = $1 and action = 'logout'", [user.id]);
+  assert.equal(logs.length, 1);
+});
+
+test('even the secret key cannot rewrite bills, payments or history', async () => {
+  const { contractor, laborer } = await addTeam();
+  const bills = { waiting: await submitBill(laborer), rejected: await submitBill(laborer), approved: await submitBill(laborer) };
+  await request(contractor.cookie, 'PATCH', `/api/bills/${bills.rejected.id}/reject`, { reason: 'Blurry Bill' });
+  await approveFully(bills.approved, contractor);
+  const snapshot = async () => (await supabase.db.query('select * from public.bills where laborer_id = $1 order by id', [laborer.id])).rows;
+  const before = await snapshot();
+  assert.deepEqual(before.map(b => b.status), ['pending_contractor', 'rejected_contractor', 'approved']);
+
+  const everyBill = ["amount = 1", "laborer_id = 'LAB9999'", "contractor_id = 'CTR9999'", "bill_number = 'BILL-X'", "note = 'x'",
+    "image_path = 'other.jpg'", "created_at = '2020-01-01'", "admin_review_timestamp = '2020-01-01'", "rejection_reason = 'x'", "status = 'cancelled'"];
+  const oneBill = [['waiting', "status = 'approved'"], ['waiting', 'image_path = null'], ['waiting', 'photo_deleted_at = now()'],
+    ['rejected', "status = 'pending_contractor'"], ['rejected', 'image_path = null'],
+    ['approved', "status = 'pending_admin'"], ['approved', 'photo_deleted_at = null']];
+  const attempts = [...Object.keys(bills).flatMap(name => everyBill.map(change => [name, change])), ...oneBill];
+  for (const [name, change] of attempts) {
+    await assert.rejects(supabase.runAs('service_role', `update public.bills set ${change} where id = $1`, [bills[name].id]),
+      { code: 'PT403' }, `${name}: ${change}`);
+  }
+  assert.deepEqual(await snapshot(), before);
+
+  for (const sql of ['update public.transactions set amount = 1', "update public.audit_logs set details = 'x'",
+    ...['users', 'bills', 'transactions', 'balances', 'audit_logs'].flatMap(t => [`delete from public.${t}`, `truncate public.${t}`])]) {
+    await assert.rejects(supabase.runAs('service_role', sql), /permission denied/, sql);
   }
 });
 

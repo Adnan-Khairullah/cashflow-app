@@ -38,7 +38,7 @@ Not planned for now: a Flutter app, reading amounts from photos, WhatsApp messag
 - The admin sets a temporary password. The user must replace it with their own at first sign-in, and again after a reset.
 - Anyone can change their own password later. Doing so signs out their other devices.
 - Passwords are at least 8 characters and stored only as hashes.
-- People stay signed in for 90 days after their last visit, unless they sign out.
+- People stay signed in for 90 days after their last visit, unless they sign out. Signing out does so on all their devices.
 - An admin who forgets their password resets it with a command on the computer that runs the project.
 - Accounts are deactivated, never deleted. A deactivated user is signed out at once and can be reactivated.
 - A contractor can't be deactivated while they have active laborers or bills waiting for review.
@@ -103,6 +103,7 @@ Not planned for now: a Flutter app, reading amounts from photos, WhatsApp messag
 
 - Logins, account changes and every bill decision are written to the audit log.
 - Bills, transactions and audit entries are never deleted by the app. Only photos are, at final approval.
+- The database refuses changes to a sent bill's amount, owner, note or photo, and to a finished review. The server's key can't delete bills, or edit or delete transactions and audit entries.
 - Photos are private. A link to one expires after 5 minutes.
 - Laborers see their own bills, contractors see their team's, and the admin sees everything.
 

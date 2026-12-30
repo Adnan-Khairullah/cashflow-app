@@ -7,10 +7,6 @@ const { isValidPassword, PASSWORD_RULE } = require('../passwords');
 
 const router = express.Router();
 
-function logUserAction(userId, action) {
-  return insert('audit_logs', { entity_type: 'user', entity_id: userId, action, performed_by: userId });
-}
-
 router.post('/login', asyncRoute(async (req, res) => {
   const { username, password } = req.body;
   if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
@@ -29,7 +25,7 @@ router.post('/login', asyncRoute(async (req, res) => {
   }
 
   await call('clear_login_attempts', { p_username: name });
-  await logUserAction(user.user_id, 'login');
+  await insert('audit_logs', { entity_type: 'user', entity_id: user.user_id, action: 'login', performed_by: user.user_id });
   createSession(res, user);
   res.json({ success: true });
 }));
@@ -59,9 +55,10 @@ router.post('/password', requireSession, asyncRoute(async (req, res) => {
   res.json({ success: true });
 }));
 
+// POST /api/auth/logout — Signs the user out on all their devices
 router.post('/logout', requireSession, asyncRoute(async (req, res) => {
+  await call('sign_out', { p_user_id: req.user.user_id });
   clearSession(res);
-  await logUserAction(req.user.user_id, 'logout');
   res.json({ success: true });
 }));
 

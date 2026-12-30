@@ -13,6 +13,7 @@ const SCHEMA = path.join(__dirname, '..', '..', 'supabase', 'schema.sql');
 const SUPABASE_BASE = `
   create role anon; create role authenticated; create role service_role bypassrls;
   grant usage on schema public to anon, authenticated, service_role;
+  alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
   create schema storage;
   create table storage.buckets (id text primary key, name text, public boolean,
     file_size_limit bigint, allowed_mime_types text[]);

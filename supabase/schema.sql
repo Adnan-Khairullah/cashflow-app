@@ -16,7 +16,7 @@ create table if not exists public.users (
   created_at timestamptz not null default now()
 );
 alter table public.users add column if not exists active boolean not null default true;
--- Raised on password reset or deactivation, which signs the user out everywhere.
+-- Raised on sign-out, password change or reset, and deactivation, which signs the user out everywhere.
 alter table public.users add column if not exists session_version integer not null default 1;
 -- True while the user still has a temporary password chosen by someone else.
 alter table public.users add column if not exists must_change_password boolean not null default false;
@@ -229,6 +229,16 @@ begin
   insert into public.audit_logs (entity_type, entity_id, action, performed_by)
   values ('user', p_user_id, 'password_changed', p_user_id);
   return v_version;
+end;
+$$;
+
+-- Cancels every login cookie this user has, so a copied one stops working too.
+create or replace function public.sign_out(p_user_id text)
+returns void language plpgsql set search_path = '' as $$
+begin
+  update public.users set session_version = session_version + 1 where user_id = p_user_id;
+  insert into public.audit_logs (entity_type, entity_id, action, performed_by)
+  values ('user', p_user_id, 'logout', p_user_id);
 end;
 $$;
 
@@ -469,6 +479,42 @@ begin
 end;
 $$;
 
+-- ─── Lock: a bill only moves forward through its reviews ─────────────────────
+-- Applies to everyone, including the secret key and the SQL editor.
+
+create or replace function public.lock_bill()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if (new.id, new.bill_number, new.laborer_id, new.contractor_id, new.amount, new.note, new.upload_timestamp, new.created_at)
+     is distinct from
+     (old.id, old.bill_number, old.laborer_id, old.contractor_id, old.amount, old.note, old.upload_timestamp, old.created_at) then
+    raise sqlstate 'PT403' using message = 'A bill cannot be changed after it is sent';
+  end if;
+
+  -- The photo can only be cleared, and only after final approval
+  if (new.image_path, new.photo_deleted_at) is distinct from (old.image_path, old.photo_deleted_at)
+     and not (old.status = 'approved' and new.image_path is null and old.photo_deleted_at is null) then
+    raise sqlstate 'PT403' using message = 'A bill photo cannot be changed';
+  end if;
+
+  if new.status = old.status then
+    if (new.rejection_reason, new.rejected_by, new.contractor_review_timestamp, new.admin_review_timestamp)
+       is distinct from
+       (old.rejection_reason, old.rejected_by, old.contractor_review_timestamp, old.admin_review_timestamp) then
+      raise sqlstate 'PT403' using message = 'A finished review cannot be changed';
+    end if;
+  elsif (old.status, new.status) not in (
+    ('pending_contractor', 'pending_admin'), ('pending_contractor', 'rejected_contractor'),
+    ('pending_admin', 'approved'), ('pending_admin', 'rejected_admin')) then
+    raise sqlstate 'PT403' using message = 'A finished review cannot be changed';
+  end if;
+  return new;
+end;
+$$;
+
+create or replace trigger lock_bill before update on public.bills
+  for each row execute function public.lock_bill();
+
 -- ─── Expense summary: approved bills by the Indian month they were approved in ─
 
 create or replace function public.expense_summary(p_last_month date, p_months integer)
@@ -524,9 +570,11 @@ alter table public.login_attempts enable row level security;
 revoke all on public.users, public.contractors, public.laborers, public.bills,
   public.transactions, public.balances, public.audit_logs, public.login_attempts,
   public.bill_details, public.user_directory, public.transaction_details
-  from public, anon, authenticated;
+  from public, anon, authenticated, service_role;
+-- The secret key can delete no records, and payments and history can only be added to.
 grant select, insert, update on public.users, public.contractors, public.laborers, public.bills,
-  public.transactions, public.balances, public.audit_logs to service_role;
+  public.balances to service_role;
+grant select, insert on public.transactions, public.audit_logs to service_role;
 grant select, insert, update, delete on public.login_attempts to service_role;
 grant select on public.bill_details, public.user_directory, public.transaction_details to service_role;
 grant usage, select on all sequences in schema public to service_role;
@@ -545,7 +593,9 @@ revoke execute on function
   public.expense_summary(date, integer),
   public.count_login_attempt(text),
   public.clear_login_attempts(text),
-  public.record_payment(text, numeric, numeric, text, text)
+  public.record_payment(text, numeric, numeric, text, text),
+  public.sign_out(text),
+  public.lock_bill()
   from public, anon, authenticated;
 grant execute on function
   public.make_code(text, bigint, integer),
@@ -561,7 +611,8 @@ grant execute on function
   public.expense_summary(date, integer),
   public.count_login_attempt(text),
   public.clear_login_attempts(text),
-  public.record_payment(text, numeric, numeric, text, text)
+  public.record_payment(text, numeric, numeric, text, text),
+  public.sign_out(text)
   to service_role;
 
 -- ─── Private photo storage: small JPEGs only (1 MB each at most) ─────────────
